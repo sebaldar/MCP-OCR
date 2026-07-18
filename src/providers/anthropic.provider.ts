@@ -1,0 +1,99 @@
+import Anthropic from '@anthropic-ai/sdk';
+
+import type {
+  VisionExtractionRequest,
+  VisionExtractionResult,
+  VisionProvider,
+} from './vision.provider';
+import { VisionProviderError } from './vision.provider';
+
+const MAX_OUTPUT_TOKENS = 4096;
+const USER_INSTRUCTION =
+  'Extract the data from the attached image following the system instructions exactly.';
+
+function mapAnthropicError(error: unknown): VisionProviderError {
+  if (error instanceof Anthropic.APIConnectionTimeoutError) {
+    return new VisionProviderError('timeout', 'vision provider request timed out', {
+      cause: error,
+    });
+  }
+  if (error instanceof Anthropic.RateLimitError) {
+    return new VisionProviderError('rate_limited', 'vision provider rate limit exceeded', {
+      cause: error,
+    });
+  }
+  // The SDK does not expose a dedicated 503 class: any 5xx status,
+  // including 503 Service Unavailable, surfaces as InternalServerError.
+  if (error instanceof Anthropic.InternalServerError) {
+    return new VisionProviderError('unavailable', 'vision provider is temporarily unavailable', {
+      cause: error,
+    });
+  }
+  if (error instanceof Anthropic.APIError) {
+    return new VisionProviderError('invalid_request', 'vision provider rejected the request', {
+      cause: error,
+    });
+  }
+  return new VisionProviderError('unknown', 'vision provider request failed', { cause: error });
+}
+
+// The only Anthropic-specific piece of the system: everything else
+// (ExtractionService, MergeService, tools, schemas) depends solely on the
+// VisionProvider interface, so this class can be swapped for an
+// OpenAI/Gemini/Ollama/Mistral implementation without touching the core.
+export class AnthropicVisionProvider implements VisionProvider {
+  constructor(
+    private readonly client: Anthropic,
+    private readonly model: string,
+    private readonly requestTimeoutMs: number,
+  ) {}
+
+  async extract(request: VisionExtractionRequest): Promise<VisionExtractionResult> {
+    try {
+      const response = await this.client.messages.create(
+        {
+          model: this.model,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          system: request.systemPrompt,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'image',
+                  source: {
+                    type: 'base64',
+                    media_type: request.image.mimeType,
+                    data: request.image.data.toString('base64'),
+                  },
+                },
+                {
+                  type: 'text',
+                  text: USER_INSTRUCTION,
+                },
+              ],
+            },
+          ],
+        },
+        { timeout: this.requestTimeoutMs },
+      );
+
+      const rawText = response.content
+        .filter((block): block is Anthropic.TextBlock => block.type === 'text')
+        .map((block) => block.text)
+        .join('')
+        .trim();
+
+      if (rawText.length === 0) {
+        throw new VisionProviderError('unknown', 'vision provider returned no text content');
+      }
+
+      return { rawText };
+    } catch (error) {
+      if (error instanceof VisionProviderError) {
+        throw error;
+      }
+      throw mapAnthropicError(error);
+    }
+  }
+}

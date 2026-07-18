@@ -1,0 +1,29 @@
+services:
+  mcp-ocr-anagrafica:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mcp-ocr-anagrafica:latest
+    container_name: mcp-ocr-anagrafica
+    restart: unless-stopped
+    env_file:
+      - .env
+    # The reverse proxy (nginx) lives on a separate VPS, reached over a
+    # WireGuard tunnel (wg0, 10.10.0.4 on this host) - not a sibling
+    # container, so the port is bound directly to the tunnel interface
+    # instead of only `expose`d on a Docker network. Binding to the wg0 IP
+    # (rather than 0.0.0.0) keeps the port unreachable from the public
+    # internet or the host's LAN, consistent with "nessuna porta pubblicata
+    # direttamente su internet". External port 3501 (not 3000) because this
+    # host will run multiple MCP servers side by side, each on its own
+    # external port while keeping the same internal port (3000) inside its
+    # own container.
+    ports:
+      - '10.10.0.4:3501:3000'
+    # PDF page rendering (pdftoppm) cannot stream its output, so pages are
+    # written to a per-request temp file and read back into memory. Mounting
+    # /tmp as tmpfs keeps those bytes in RAM only, never on persistent
+    # storage, consistent with the "documents are never persisted to disk"
+    # requirement.
+    tmpfs:
+      - /tmp:size=256m,mode=1777

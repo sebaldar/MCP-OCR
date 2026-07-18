@@ -1,0 +1,46 @@
+{
+  "name": "mcp-ocr-anagrafica",
+  "version": "0.1.0",
+  "description": "Remote MCP server (Streamable HTTP) for structured data extraction from documents via Vision LLM providers",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/mcp/server.js",
+  "scripts": {
+    "dev": "tsx watch src/mcp/server.ts",
+    "build": "tsc -p tsconfig.build.json && npm run copy:assets",
+    "copy:assets": "node -e \"require('fs').cpSync('src/prompts','dist/prompts',{recursive:true})\"",
+    "start": "node dist/mcp/server.js",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.27.0",
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "fast-xml-parser": "^5.10.1",
+    "helmet": "^7.1.0",
+    "node-forge": "^1.4.0",
+    "pino": "^9.4.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.9",
+    "@types/node-forge": "^1.3.14",
+    "eslint": "^9.9.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.3.3",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^2.1.9"
+  }
+}

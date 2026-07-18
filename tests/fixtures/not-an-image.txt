@@ -1,0 +1,1 @@
+this is a plain text file, not an image, used to exercise the mime-mismatch error path

@@ -1,0 +1,9 @@
+Leggi integralmente docs/SPEC.md. È la specifica vincolante del progetto,
+come indicato in CLAUDE.md.
+
+Conferma di aver compreso l'architettura, il modello schema-driven,
+i vincoli architetturali, i requisiti di sicurezza dell'endpoint remoto
+e il protocollo MCP.
+
+Poi esegui lo Step 1 del PIANO DI ESECUZIONE e fermati in attesa
+della mia conferma.
