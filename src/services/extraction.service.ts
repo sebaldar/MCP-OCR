@@ -34,6 +34,13 @@ export interface ExtractionOptions<T> {
    * type is then rejected for that tool instead of silently mishandled.
    */
   readonly parseStructuredDocument?: (documentBytes: Buffer) => unknown;
+  /**
+   * Tool-supplied mapper used only when the configured vision provider is a
+   * transcription-only OCR (`outputFormat: 'text'`), to recover the fields
+   * from the markdown it returns. Tools that omit it simply cannot be
+   * served by such a provider, and say so with a clear error.
+   */
+  readonly parseOcrText?: (rawText: string) => unknown;
 }
 
 // Only the error's class name is logged (e.g. "ExtractionError"), never its
@@ -114,6 +121,7 @@ export class ExtractionService {
         systemPrompt,
         schema,
         parseStructuredDocument: options.parseStructuredDocument,
+        parseOcrText: options.parseOcrText,
         onRetry: (count) => {
           retryCount += count;
         },

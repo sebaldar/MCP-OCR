@@ -12,13 +12,18 @@ import { CompositeDocumentLoader } from '../document/loader';
 import { PdfRenderer } from '../document/pdf.renderer';
 import { UrlLoader } from '../document/url.loader';
 import { AnthropicVisionProvider } from '../providers/anthropic.provider';
+import { IonosOcrProvider } from '../providers/ionos.provider';
 import type { VisionProvider } from '../providers/vision.provider';
 import { ExtractionService } from '../services/extraction.service';
 import { MergeService } from '../services/merge.service';
 import { ParserExtractionStrategy } from '../services/parser.strategy';
 import { VisionExtractionStrategy } from '../services/vision.strategy';
 import { createLogger } from '../utils/logger';
-import { BearerAuthStrategy, createBearerAuthMiddleware, extractBearerToken } from './auth/bearer.middleware';
+import {
+  BearerAuthStrategy,
+  createBearerAuthMiddleware,
+  extractBearerToken,
+} from './auth/bearer.middleware';
 import { createMcpHttpTransport } from './transport/http.transport';
 import { registerDemographicsTool } from './tools/demographics.tool';
 import { registerInvoiceTool } from './tools/invoice.tool';
@@ -37,14 +42,37 @@ function getHttpErrorStatus(err: unknown): number | undefined {
   return undefined;
 }
 
-export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
-  const visionProvider =
-    overrides.visionProvider ??
-    new AnthropicVisionProvider(
-      new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }),
-      env.VISION_MODEL,
+/**
+ * `loadEnv` already guaranteed (via its per-provider refinement) that the
+ * variables the selected provider needs are present; this narrows the
+ * optional type without silently substituting a default, so a future
+ * refinement bug surfaces as a startup crash rather than an empty API key.
+ */
+function required(value: string | undefined, name: string): string {
+  if (value === undefined) {
+    throw new Error(`${name} is required for the selected OCR_PROVIDER`);
+  }
+  return value;
+}
+
+function createVisionProvider(env: Env): VisionProvider {
+  if (env.OCR_PROVIDER === 'ionos') {
+    return new IonosOcrProvider(
+      required(env.IONOS_BASE_URL, 'IONOS_BASE_URL'),
+      required(env.IONOS_API_TOKEN, 'IONOS_API_TOKEN'),
+      required(env.IONOS_OCR_MODEL, 'IONOS_OCR_MODEL'),
       env.REQUEST_TIMEOUT_MS,
     );
+  }
+  return new AnthropicVisionProvider(
+    new Anthropic({ apiKey: required(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY') }),
+    required(env.VISION_MODEL, 'VISION_MODEL'),
+    env.REQUEST_TIMEOUT_MS,
+  );
+}
+
+export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
+  const visionProvider = overrides.visionProvider ?? createVisionProvider(env);
 
   const maxFileSizeBytes = env.MAX_FILE_SIZE_MB * 1024 * 1024;
   const documentLoader = new CompositeDocumentLoader(

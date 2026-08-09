@@ -1,6 +1,10 @@
 import type { LoadedDocument } from '../document/loader';
 import type { PdfRenderer } from '../document/pdf.renderer';
-import type { VisionImage, VisionImageMimeType, VisionProvider } from '../providers/vision.provider';
+import type {
+  VisionImage,
+  VisionImageMimeType,
+  VisionProvider,
+} from '../providers/vision.provider';
 import { isVisionImageMimeType, VisionProviderError } from '../providers/vision.provider';
 import type { ExtractionOutputBase, SupportedMimeType } from '../schemas/base.schema';
 import { retryWithBackoff } from '../utils/retry';
@@ -14,6 +18,36 @@ function extractJsonPayload(rawText: string): string {
   const sanitized = sanitizeText(rawText);
   const fenceMatch = CODE_FENCE_PATTERN.exec(sanitized);
   return fenceMatch ? fenceMatch[1]! : sanitized;
+}
+
+function parseJson(rawText: string): unknown {
+  try {
+    return JSON.parse(extractJsonPayload(rawText));
+  } catch (error) {
+    throw new ExtractionError('invalid_json', 'vision provider returned invalid JSON', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Transcription-only OCR path: the provider returned the page as markdown,
+ * so the tool's own text parser is what recovers the fields. A tool that
+ * did not supply one cannot be served by such a provider - failing loudly
+ * here beats sending prose to `safeParse` and reporting it as a schema
+ * violation.
+ */
+function parseOcrText<T extends ExtractionOutputBase>(
+  rawText: string,
+  context: ExtractionStrategyContext<T>,
+): unknown {
+  if (!context.parseOcrText) {
+    throw new ExtractionError(
+      'missing_ocr_text_parser',
+      'this tool cannot be used with a transcription-only OCR provider',
+    );
+  }
+  return context.parseOcrText(rawText);
 }
 
 // The vision provider's own error taxonomy already distinguishes transient
@@ -100,16 +134,10 @@ export class VisionExtractionStrategy implements ExtractionStrategy {
         },
       },
     );
-    const jsonText = extractJsonPayload(rawText);
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonText);
-    } catch (error) {
-      throw new ExtractionError('invalid_json', 'vision provider returned invalid JSON', {
-        cause: error,
-      });
-    }
+    const parsed =
+      this.visionProvider.outputFormat === 'text'
+        ? parseOcrText(rawText, context)
+        : parseJson(rawText);
 
     const result = context.schema.safeParse(parsed);
     if (!result.success) {

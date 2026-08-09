@@ -58,6 +58,13 @@ export interface ExtractionToolConfig<T extends ExtractionOutputBase> {
    * input simply omit it.
    */
   readonly parseStructuredDocument?: (documentBytes: Buffer) => unknown;
+  /**
+   * Tool-supplied mapper for the OCR-transcription path (see
+   * ParserExtractionStrategy's structured-document counterpart above):
+   * required only when the deployment is configured with a
+   * transcription-only OCR provider such as IONOS/LightOnOCR.
+   */
+  readonly parseOcrText?: (rawText: string) => unknown;
 }
 
 /**
@@ -112,6 +119,7 @@ export function registerExtractionTool<T extends ExtractionOutputBase>(
             identifyingFields: config.identifyingFields,
             postProcess: config.postProcess,
             parseStructuredDocument: config.parseStructuredDocument,
+            parseOcrText: config.parseOcrText,
           },
         );
         return {

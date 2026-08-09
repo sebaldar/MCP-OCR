@@ -2,8 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { parseInvoiceText } from '../../document/text.parser';
 import { parseInvoiceXml } from '../../document/xml.parser';
-import { invoiceOutputSchema, type InvoiceOutput, type RigaFattura, type RiepilogoIva } from '../../schemas/invoice.schema';
+import {
+  invoiceOutputSchema,
+  type InvoiceOutput,
+  type RigaFattura,
+  type RiepilogoIva,
+} from '../../schemas/invoice.schema';
 import type { ExtractionService } from '../../services/extraction.service';
 import { validateEan, validateNaturaIva } from '../../validators/invoice.validator';
 import { applyAnagraficaPostProcessing } from './anagrafica.postprocess';
@@ -29,7 +35,11 @@ function postProcessRiga(riga: RigaFattura, index: number, warnings: string[]): 
   return { ...riga, ean, natura_iva: naturaIva };
 }
 
-function postProcessRiepilogo(riepilogo: RiepilogoIva, index: number, warnings: string[]): RiepilogoIva {
+function postProcessRiepilogo(
+  riepilogo: RiepilogoIva,
+  index: number,
+  warnings: string[],
+): RiepilogoIva {
   const naturaIva = riepilogo.natura_iva ? riepilogo.natura_iva.trim().toUpperCase() : null;
   if (naturaIva && !validateNaturaIva(naturaIva)) {
     warnings.push(`riepiloghi_iva.${index}.natura_iva "${naturaIva}" is not a recognized code`);
@@ -90,5 +100,6 @@ export function registerInvoiceTool(server: McpServer, extractionService: Extrac
     identifyingFields: IDENTIFYING_FIELDS,
     postProcess: applyInvoicePostProcessing,
     parseStructuredDocument: parseInvoiceXml,
+    parseOcrText: parseInvoiceText,
   });
 }

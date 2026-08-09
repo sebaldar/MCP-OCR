@@ -5,6 +5,7 @@ import type { ExtractionOutputBase } from '../schemas/base.schema';
 
 export type ExtractionErrorCode =
   | 'invalid_json'
+  | 'missing_ocr_text_parser'
   | 'schema_validation_failed'
   | 'unsupported_mime_type_for_tool'
   | 'too_many_document_parts'
@@ -34,6 +35,15 @@ export interface ExtractionStrategyContext<T extends ExtractionOutputBase> {
    * ParserExtractionStrategy).
    */
   readonly parseStructuredDocument?: (documentBytes: Buffer) => unknown;
+  /**
+   * Tool-supplied mapper from an OCR transcription (markdown) to a plain
+   * object shaped like `T`, not yet Zod-validated. Used only by
+   * VisionExtractionStrategy, and only when the configured vision provider
+   * declares `outputFormat: 'text'` (see VisionProvider): a provider that
+   * returns JSON never reaches it. Same opt-in shape as
+   * `parseStructuredDocument` above.
+   */
+  readonly parseOcrText?: (rawText: string) => unknown;
   readonly onRetry: (count: number) => void;
 }
 

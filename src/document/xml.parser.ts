@@ -8,6 +8,7 @@ import type {
   RiepilogoIva,
   TipoDocumento,
 } from '../schemas/invoice.schema';
+import { buildConfidenceFields } from '../utils/confidence';
 import { sanitizeText } from '../utils/sanitize';
 
 export type XmlParseErrorCode = 'disallowed_doctype' | 'malformed_xml' | 'missing_required_element';
@@ -41,7 +42,12 @@ const ALLEGATI_PATTERN = /<(?:[\w.-]+:)?Allegati\b[^>]*(?:\/>|>[\s\S]*?<\/(?:[\w
 // fast-xml-parser otherwise represents as a single object when there is
 // only one occurrence. Forcing them to always be an array keeps the mapping
 // code below uniform.
-const ARRAY_TAGS = new Set(['FatturaElettronicaBody', 'DettaglioLinee', 'DatiRiepilogo', 'CodiceArticolo']);
+const ARRAY_TAGS = new Set([
+  'FatturaElettronicaBody',
+  'DettaglioLinee',
+  'DatiRiepilogo',
+  'CodiceArticolo',
+]);
 
 const CREDIT_NOTE_CODES = new Set(['TD04']);
 const DEBIT_NOTE_CODES = new Set(['TD05']);
@@ -120,7 +126,10 @@ function sumOrNull(values: ReadonlyArray<number | null>): number | null {
   return total;
 }
 
-function mapCodiceArticolo(nodes: readonly unknown[]): { codice: string | null; ean: string | null } {
+function mapCodiceArticolo(nodes: readonly unknown[]): {
+  codice: string | null;
+  ean: string | null;
+} {
   let codice: string | null = null;
   let ean: string | null = null;
   for (const node of nodes) {
@@ -210,7 +219,8 @@ function mapParty(node: unknown, codiceSdi: string | null): InvoiceParty {
     // persona_fisica (Nome + Cognome, no Denominazione) is unambiguous -
     // everything else is left null rather than guessed, same "never invent
     // a value" rule applied to extract_demographics.
-    tipo_soggetto: denominazione !== null ? null : nome !== null || cognome !== null ? 'persona_fisica' : null,
+    tipo_soggetto:
+      denominazione !== null ? null : nome !== null || cognome !== null ? 'persona_fisica' : null,
   };
 }
 
@@ -229,34 +239,6 @@ function mapTipoDocumento(code: string | null, warnings: string[]): TipoDocument
   }
   warnings.push(`TipoDocumento non riconosciuto: ${code}`);
   return null;
-}
-
-// Builds the same dotted-path confidence map the vision prompt produces
-// (e.g. "cedente.partita_iva", "righe.0.prezzo_unitario"), one entry per
-// non-null leaf, so extract_invoice looks identical to its callers
-// regardless of which extraction strategy produced the result.
-function collectConfidenceFields(
-  value: unknown,
-  prefix: string,
-  confidence: number,
-  out: Record<string, number>,
-): void {
-  if (value === null || value === undefined) {
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      collectConfidenceFields(item, prefix ? `${prefix}.${index}` : String(index), confidence, out);
-    });
-    return;
-  }
-  if (typeof value === 'object') {
-    for (const [key, nested] of Object.entries(value)) {
-      collectConfidenceFields(nested, prefix ? `${prefix}.${key}` : key, confidence, out);
-    }
-    return;
-  }
-  out[prefix] = confidence;
 }
 
 /**
@@ -343,13 +325,10 @@ export function parseInvoiceXml(xml: Buffer): InvoiceOutput {
     totale_documento: num(get(datiGenerali, 'ImportoTotaleDocumento')),
   };
 
-  const confidence_fields: Record<string, number> = {};
-  collectConfidenceFields(data, '', 1, confidence_fields);
-
   return {
     ...data,
     confidence: 1,
-    confidence_fields,
+    confidence_fields: buildConfidenceFields(data, 1),
     warnings,
   };
 }

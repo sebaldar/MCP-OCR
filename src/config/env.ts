@@ -12,9 +12,56 @@ function booleanEnvVar(defaultValue: boolean) {
     .transform((value) => (value === undefined ? defaultValue : value.toLowerCase() === 'true'));
 }
 
-const envSchema = z.object({
-  ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
-  VISION_MODEL: z.string().min(1, 'VISION_MODEL is required'),
+// http is tolerated only for loopback, so an integration test can point the
+// IONOS provider at a local stub. Anywhere else the bearer token would
+// travel in clear, so https is mandatory.
+const LOOPBACK_HTTP_PATTERN = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i;
+
+function isAcceptableProviderUrl(value: string): boolean {
+  return value.toLowerCase().startsWith('https://') || LOOPBACK_HTTP_PATTERN.test(value);
+}
+
+/**
+ * A credential that only the *other* provider needs. An empty assignment
+ * (`ANTHROPIC_API_KEY=` left in .env after switching to OCR_PROVIDER=ionos)
+ * means "not set", not "set to the empty string": treating it as a value
+ * would fail startup over a variable the running configuration never reads.
+ * When the selected provider does need it, the per-provider refinement
+ * below still rejects it as missing.
+ */
+function optionalCredential() {
+  return z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value.trim().length === 0 ? undefined : value));
+}
+
+const baseEnvSchema = z.object({
+  /**
+   * Which vision/OCR backend serves image and PDF documents. `anthropic` is
+   * a frontier vision model returning JSON directly; `ionos` is an
+   * EU-hosted transcription-only OCR (LightOnOCR) whose markdown output is
+   * parsed server-side - far cheaper, lower recall, unrecognized fields
+   * left empty. XML/.p7m documents never reach either one.
+   */
+  OCR_PROVIDER: z.enum(['anthropic', 'ionos']).default('anthropic'),
+
+  // Required only when OCR_PROVIDER=anthropic (see the refinement below):
+  // an IONOS-only deployment must not be forced to hold an Anthropic key.
+  ANTHROPIC_API_KEY: optionalCredential(),
+  VISION_MODEL: optionalCredential(),
+
+  // Required only when OCR_PROVIDER=ionos.
+  IONOS_BASE_URL: optionalCredential().pipe(
+    z
+      .string()
+      .url()
+      .refine(isAcceptableProviderUrl, 'only the https scheme is allowed (except on loopback)')
+      .optional(),
+  ),
+  IONOS_API_TOKEN: optionalCredential(),
+  IONOS_OCR_MODEL: optionalCredential(),
+
   MCP_AUTH_TOKEN: z.string().min(1, 'MCP_AUTH_TOKEN is required'),
 
   HTTP_PORT: z.coerce.number().int().positive().default(3000),
@@ -41,6 +88,26 @@ const envSchema = z.object({
   MAX_RETRIES: z.coerce.number().int().min(0).default(3),
 
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+});
+
+// Which credentials are mandatory depends on the selected provider, so the
+// check belongs here rather than on the individual fields. Startup still
+// fails fast, and the message names the variable the operator has to set.
+const REQUIRED_BY_PROVIDER = {
+  anthropic: ['ANTHROPIC_API_KEY', 'VISION_MODEL'],
+  ionos: ['IONOS_BASE_URL', 'IONOS_API_TOKEN', 'IONOS_OCR_MODEL'],
+} as const;
+
+const envSchema = baseEnvSchema.superRefine((env, ctx) => {
+  for (const field of REQUIRED_BY_PROVIDER[env.OCR_PROVIDER]) {
+    if (env[field] === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [field],
+        message: `${field} is required when OCR_PROVIDER=${env.OCR_PROVIDER}`,
+      });
+    }
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -91,7 +91,8 @@ flowchart TB
             VSTRAT["VisionExtractionStrategy<br/>immagine / PDF"]
             PSTRAT["ParserExtractionStrategy<br/>XML / .p7m"]
         end
-        PROV["VisionProvider (interfaccia)<br/>AnthropicVisionProvider"]
+        PROV["VisionProvider (interfaccia)<br/>AnthropicVisionProvider · IonosOcrProvider"]
+        TXTP["text.parser.ts<br/>markdown OCR -> schema (solo ramo IONOS)"]
         DOC["Document Loader<br/>base64 / url + SSRF guard"]
         PDF["PDF Renderer<br/>(pdftoppm)"]
         XMLP["xml.parser.ts<br/>FatturaPA -> schema, no DTD/entità esterne"]
@@ -113,13 +114,14 @@ flowchart TB
     EXT --> strategies
     VSTRAT --> PDF
     VSTRAT --> PROV
+    VSTRAT -->|output markdown| TXTP
     PSTRAT --> P7M
     PSTRAT --> XMLP
     EXT --> SCHEMA
     POST --> NORM
     POST --> VALID
     TOOL2 --> VALID
-    PROV -.implementa.-> AI["Anthropic Vision API"]
+    PROV -.implementa.-> AI["Anthropic Vision API<br/>oppure IONOS AI Model Hub"]
 ```
 
 ## Tool disponibili
@@ -137,6 +139,10 @@ Per `extract_invoice` su XML/`.p7m`, `confidence` è sempre `1` per ogni
 campo estratto: la lettura è deterministica, non c'è ambiguità visiva da
 esprimere (a differenza dell'OCR, dove la confidence riflette l'incertezza
 del modello).
+
+Con `OCR_PROVIDER=ionos` la `confidence` di ogni campo letto è invece la
+costante `0.5`: il modello trascrive e basta, quindi non esiste una stima
+per campo da riportare — vedi [Scelta del provider OCR](#scelta-del-provider-ocr).
 
 ## Documenti multi-parte (fronte/retro)
 
@@ -183,23 +189,24 @@ ereditano senza alcuna modifica al proprio file, e un futuro
 
 ## Responsabilità dei layer
 
-| Layer               | Percorso                                                                          | Responsabilità                                                                                                                                       |
-| ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config              | `src/config/env.ts`                                                               | Unica fonte delle variabili d'ambiente, validate con Zod all'avvio (fail-fast)                                                                       |
-| MCP transport       | `src/mcp/transport/http.transport.ts`                                             | Endpoint `POST /mcp`, Streamable HTTP stateless                                                                                                      |
-| MCP auth            | `src/mcp/auth/bearer.middleware.ts`                                               | Verifica del bearer token in tempo costante, interfaccia `AuthStrategy`                                                                              |
-| MCP tools           | `src/mcp/tools/*.tool.ts`                                                         | Dichiarazione `inputSchema`/`outputSchema`, delega totale la logica a `ExtractionService`. Nessuna logica di business qui                            |
-| MCP tools (glue)    | `src/mcp/tools/anagrafica.postprocess.ts`                                         | Normalizzazione + validator di dominio per un record anagrafico, condivisa da `extract_demographics` e da cedente/cessionario di `extract_invoice`   |
-| Providers           | `src/providers/*.provider.ts`                                                     | Interfaccia `VisionProvider` e implementazione `AnthropicVisionProvider`. Il resto del sistema conosce solo l'interfaccia                            |
-| Services            | `src/services/extraction.service.ts`, `merge.service.ts`                          | Orchestrazione della pipeline di estrazione (inclusa la scelta della strategy) e strategia di merge multipagina                                      |
-| Services (strategy) | `src/services/extraction-strategy.ts`, `vision.strategy.ts`, `parser.strategy.ts` | Interfaccia `ExtractionStrategy` e le sue due implementazioni (Vision, Parser deterministico)                                                        |
-| Document            | `src/document/loader.ts`, `base64.loader.ts`, `url.loader.ts`, `pdf.renderer.ts`  | Caricamento documento (base64/URL con protezioni SSRF) e rendering PDF via `pdftoppm`                                                                |
-| Document (XML/P7M)  | `src/document/xml.parser.ts`, `p7m.unwrapper.ts`                                  | Parsing FatturaPA deterministico (no DTD/entità esterne, allegati scartati) ed estrazione del contenuto da una busta `.p7m` (nessuna verifica firma) |
-| Prompts             | `src/prompts/*.system.md`                                                         | Prompt di sistema versionati come file, mai hardcodati nel codice                                                                                    |
-| Schemas             | `src/schemas/*.schema.ts`                                                         | Contratti Zod di input/output                                                                                                                        |
-| Normalizers         | `src/normalizers/*`                                                               | Normalizzazione dei campi estratti (ragione sociale, P.IVA, indirizzo, telefono, email)                                                              |
-| Validators          | `src/validators/*`                                                                | Validatori di dominio (P.IVA, Codice Fiscale, SDI, EAN, Natura IVA, ...): non scartano il valore, segnalano in `warnings`                            |
-| Utils               | `src/utils/*`                                                                     | Sanitizzazione, retry con backoff, rilevamento MIME/magic bytes (incluso XML/`.p7m`), hash SHA-256, logger                                           |
+| Layer                | Percorso                                                                          | Responsabilità                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Config               | `src/config/env.ts`                                                               | Unica fonte delle variabili d'ambiente, validate con Zod all'avvio (fail-fast)                                                                                                 |
+| MCP transport        | `src/mcp/transport/http.transport.ts`                                             | Endpoint `POST /mcp`, Streamable HTTP stateless                                                                                                                                |
+| MCP auth             | `src/mcp/auth/bearer.middleware.ts`                                               | Verifica del bearer token in tempo costante, interfaccia `AuthStrategy`                                                                                                        |
+| MCP tools            | `src/mcp/tools/*.tool.ts`                                                         | Dichiarazione `inputSchema`/`outputSchema`, delega totale la logica a `ExtractionService`. Nessuna logica di business qui                                                      |
+| MCP tools (glue)     | `src/mcp/tools/anagrafica.postprocess.ts`                                         | Normalizzazione + validator di dominio per un record anagrafico, condivisa da `extract_demographics` e da cedente/cessionario di `extract_invoice`                             |
+| Providers            | `src/providers/*.provider.ts`                                                     | Interfaccia `VisionProvider` e implementazioni `AnthropicVisionProvider` (output JSON) e `IonosOcrProvider` (output markdown). Il resto del sistema conosce solo l'interfaccia |
+| Services             | `src/services/extraction.service.ts`, `merge.service.ts`                          | Orchestrazione della pipeline di estrazione (inclusa la scelta della strategy) e strategia di merge multipagina                                                                |
+| Services (strategy)  | `src/services/extraction-strategy.ts`, `vision.strategy.ts`, `parser.strategy.ts` | Interfaccia `ExtractionStrategy` e le sue due implementazioni (Vision, Parser deterministico)                                                                                  |
+| Document             | `src/document/loader.ts`, `base64.loader.ts`, `url.loader.ts`, `pdf.renderer.ts`  | Caricamento documento (base64/URL con protezioni SSRF) e rendering PDF via `pdftoppm`                                                                                          |
+| Document (XML/P7M)   | `src/document/xml.parser.ts`, `p7m.unwrapper.ts`                                  | Parsing FatturaPA deterministico (no DTD/entità esterne, allegati scartati) ed estrazione del contenuto da una busta `.p7m` (nessuna verifica firma)                           |
+| Document (testo OCR) | `src/document/text.parser.ts`, `text.fields.ts`                                   | Recupero dei campi da una trascrizione OCR in markdown (ramo `OCR_PROVIDER=ionos`): pattern matching, mai inferenze; ciò che non riconosce resta `null`                        |
+| Prompts              | `src/prompts/*.system.md`                                                         | Prompt di sistema versionati come file, mai hardcodati nel codice                                                                                                              |
+| Schemas              | `src/schemas/*.schema.ts`                                                         | Contratti Zod di input/output                                                                                                                                                  |
+| Normalizers          | `src/normalizers/*`                                                               | Normalizzazione dei campi estratti (ragione sociale, P.IVA, indirizzo, telefono, email)                                                                                        |
+| Validators           | `src/validators/*`                                                                | Validatori di dominio (P.IVA, Codice Fiscale, SDI, EAN, Natura IVA, ...): non scartano il valore, segnalano in `warnings`                                                      |
+| Utils                | `src/utils/*`                                                                     | Sanitizzazione, retry con backoff, rilevamento MIME/magic bytes (incluso XML/`.p7m`), hash SHA-256, logger                                                                     |
 
 ## Flusso completo di una richiesta
 
@@ -296,22 +303,72 @@ modulo.
 
 Copiare `.env.example` in `.env` e valorizzare:
 
-| Variabile                 | Descrizione                                                   | Default          |
-| ------------------------- | ------------------------------------------------------------- | ---------------- |
-| `ANTHROPIC_API_KEY`       | API key del provider Anthropic                                | — (obbligatoria) |
-| `VISION_MODEL`            | Modello Vision Anthropic da utilizzare                        | — (obbligatoria) |
-| `MCP_AUTH_TOKEN`          | Bearer token richiesto su `/mcp`                              | — (obbligatoria) |
-| `HTTP_PORT`               | Porta di ascolto HTTP interna                                 | `3000`           |
-| `TRUST_PROXY`             | Rispetta `X-Forwarded-For` (dietro reverse proxy)             | `true`           |
-| `RATE_LIMIT_WINDOW_MS`    | Finestra del rate limit                                       | `60000`          |
-| `RATE_LIMIT_MAX_REQUESTS` | Richieste massime per finestra (per IP e per token)           | `30`             |
-| `MAX_FILE_SIZE_MB`        | Dimensione massima **per parte** di documento                 | `10`             |
-| `MAX_PDF_PAGES`           | Numero massimo di pagine PDF elaborabili                      | `10`             |
-| `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`            |
-| `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`              |
-| `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`          |
-| `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`              |
-| `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`           |
+| Variabile                 | Descrizione                                                   | Default            |
+| ------------------------- | ------------------------------------------------------------- | ------------------ |
+| `OCR_PROVIDER`            | Backend OCR/Vision: `anthropic` o `ionos`                     | `anthropic`        |
+| `ANTHROPIC_API_KEY`       | API key del provider Anthropic                                | — (se `anthropic`) |
+| `VISION_MODEL`            | Modello Vision Anthropic da utilizzare                        | — (se `anthropic`) |
+| `IONOS_BASE_URL`          | Endpoint OpenAI-compatible IONOS (`.../v1`)                   | — (se `ionos`)     |
+| `IONOS_API_TOKEN`         | Bearer token IONOS AI Model Hub                               | — (se `ionos`)     |
+| `IONOS_OCR_MODEL`         | Modello OCR (es. `lightonai/LightOnOCR-2-1B`)                 | — (se `ionos`)     |
+| `MCP_AUTH_TOKEN`          | Bearer token richiesto su `/mcp`                              | — (obbligatoria)   |
+| `HTTP_PORT`               | Porta di ascolto HTTP interna                                 | `3000`             |
+| `TRUST_PROXY`             | Rispetta `X-Forwarded-For` (dietro reverse proxy)             | `true`             |
+| `RATE_LIMIT_WINDOW_MS`    | Finestra del rate limit                                       | `60000`            |
+| `RATE_LIMIT_MAX_REQUESTS` | Richieste massime per finestra (per IP e per token)           | `30`               |
+| `MAX_FILE_SIZE_MB`        | Dimensione massima **per parte** di documento                 | `10`               |
+| `MAX_PDF_PAGES`           | Numero massimo di pagine PDF elaborabili                      | `10`               |
+| `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`              |
+| `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`                |
+| `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`            |
+| `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`                |
+| `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`             |
+
+Le credenziali sono richieste **solo per il provider selezionato**: con
+`OCR_PROVIDER=ionos` le variabili `ANTHROPIC_API_KEY`/`VISION_MODEL` possono
+restare vuote in `.env` (una assegnazione vuota vale "non impostata"), e
+viceversa. Se manca una variabile che il provider scelto richiede, l'avvio
+fallisce nominando la variabile.
+
+### Scelta del provider OCR
+
+|                         | `anthropic` (default)          | `ionos`                                           |
+| ----------------------- | ------------------------------ | ------------------------------------------------- |
+| Modello                 | Vision di frontiera            | LightOnOCR su IONOS AI Model Hub (EU)             |
+| Output del modello      | JSON già strutturato           | trascrizione markdown                             |
+| Estrazione campi        | fatta dal modello              | fatta dal backend (`src/document/text.parser.ts`) |
+| Costo indicativo        | riferimento                    | ~1/30                                             |
+| `confidence` restituita | per campo, stimata dal modello | costante `0.5` su ogni campo letto                |
+
+`ionos` è la scelta di costo: LightOnOCR **trascrive** la pagina e non ha una
+modalità JSON, quindi i campi vengono riconosciuti server-side con pattern
+matching sul testo. Il recall è più basso di un modello Vision — un campo che
+il documento non etichetta in modo riconoscibile resta `null`, e lo digita
+l'operatore. Il parser non tira mai a indovinare: preferisce `null` a un
+valore probabile ma sbagliato.
+
+Poiché non esiste una stima di confidenza per campo, il ramo IONOS riporta un
+valore piatto (`0.5`, `OCR_FIELD_CONFIDENCE`) su ogni campo effettivamente
+letto; i campi non riconosciuti non compaiono affatto in `confidence_fields`,
+il che dà al gestionale la lista esatta di ciò che serve completare a mano.
+
+Due dettagli di implementazione che vale la pena conoscere:
+
+- **Tabelle**: LightOnOCR rende le griglie in HTML (`<table>`), non in
+  markdown pipe, anche quando il prompt chiede markdown. Il parser gestisce
+  entrambe le sintassi; è da qui che arrivano le righe della fattura.
+- **Nome e cognome**: su un documento italiano il nome di una persona è quasi
+  sempre su una riga senza etichetta (sotto "Spett.le"). Il parser la
+  riconosce **solo** se il blocco contiene un codice fiscale personale a 16
+  caratteri, e usa il CF per stabilire quale dei due token è il cognome
+  (`fiscalCodeMatchesName`): funziona sia con "Mario Rossi" sia con "Rossi
+  Mario", e se il CF non conferma nessuno dei due ordini la riga viene
+  scartata. Senza quell'ancoraggio la regola resta spenta, per non
+  trasformare una ragione sociale di due parole in una persona inesistente.
+
+Il ramo XML/`.p7m` (`extract_invoice`) è deterministico e **non passa da
+nessun provider**: la scelta di `OCR_PROVIDER` non lo tocca, e per le fatture
+elettroniche il risultato resta identico e a costo zero.
 
 ## Sicurezza dell'endpoint remoto
 

@@ -29,14 +29,13 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
     const apiKey = process.env.ANTHROPIC_API_KEY;
     const model = process.env.VISION_MODEL;
     if (!apiKey || !model) {
-      throw new Error(
-        'RUN_LIVE_TESTS=1 requires ANTHROPIC_API_KEY and VISION_MODEL to be set',
-      );
+      throw new Error('RUN_LIVE_TESTS=1 requires ANTHROPIC_API_KEY and VISION_MODEL to be set');
     }
 
     const visionProvider = new AnthropicVisionProvider(new Anthropic({ apiKey }), model, 60000);
 
     const env: Env = {
+      OCR_PROVIDER: 'anthropic',
       ANTHROPIC_API_KEY: apiKey,
       VISION_MODEL: model,
       MCP_AUTH_TOKEN: AUTH_TOKEN,

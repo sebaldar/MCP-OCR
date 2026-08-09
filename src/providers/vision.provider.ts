@@ -12,7 +12,9 @@ export type VisionImageMimeType = Extract<
 // and ExtractionService (deciding whether a multi-part submission - e.g.
 // fronte/retro - is composed of parts it can actually send to a vision
 // provider), so the one true list of raster mime types lives in one place.
-export function isVisionImageMimeType(mimeType: SupportedMimeType): mimeType is VisionImageMimeType {
+export function isVisionImageMimeType(
+  mimeType: SupportedMimeType,
+): mimeType is VisionImageMimeType {
   return mimeType === 'image/jpeg' || mimeType === 'image/png' || mimeType === 'image/webp';
 }
 
@@ -47,6 +49,22 @@ export class VisionProviderError extends Error {
   }
 }
 
+/**
+ * What `rawText` actually contains, which decides how the extraction
+ * strategy turns it into a candidate object:
+ *
+ * - `json`: the model followed the tool's system prompt and returned a JSON
+ *   object (optionally fenced) - the original contract.
+ * - `text`: the model is a transcription-only OCR (it has no JSON mode and
+ *   ignores the system prompt), so `rawText` is the document as markdown
+ *   and the tool's OCR text parser must recover the fields from it.
+ *
+ * Optional, defaulting to `json`, so an implementation that says nothing
+ * keeps the historical behaviour.
+ */
+export type VisionOutputFormat = 'json' | 'text';
+
 export interface VisionProvider {
+  readonly outputFormat?: VisionOutputFormat;
   extract(request: VisionExtractionRequest): Promise<VisionExtractionResult>;
 }

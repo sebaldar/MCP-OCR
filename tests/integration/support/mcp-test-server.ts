@@ -16,6 +16,7 @@ export const TEST_AUTH_TOKEN = 'integration-test-token';
 
 export function testEnv(overrides: Partial<Env> = {}): Env {
   return {
+    OCR_PROVIDER: 'anthropic',
     ANTHROPIC_API_KEY: 'unused-because-the-vision-provider-is-overridden',
     VISION_MODEL: 'unused-because-the-vision-provider-is-overridden',
     MCP_AUTH_TOKEN: TEST_AUTH_TOKEN,
