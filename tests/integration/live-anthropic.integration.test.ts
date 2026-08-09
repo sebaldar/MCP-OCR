@@ -52,7 +52,7 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
       LOG_LEVEL: 'info',
     };
 
-    const app = buildApp(env, { visionProvider });
+    const app = buildApp(env, { visionProviders: new Map([['anthropic', visionProvider]]) });
     httpServer = http.createServer(app);
     await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
     const address = httpServer.address() as AddressInfo;

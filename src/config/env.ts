@@ -1,6 +1,12 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+import {
+  ocrProviderSchema,
+  OCR_PROVIDER_NAMES,
+  type OcrProviderName,
+} from '../schemas/base.schema';
+
 // dotenv.config() only fills in variables that are not already set, so this
 // is a no-op (and safe) when real environment variables are injected
 // directly, as in the Docker/production deployment.
@@ -38,20 +44,28 @@ function optionalCredential() {
 
 const baseEnvSchema = z.object({
   /**
-   * Which vision/OCR backend serves image and PDF documents. `anthropic` is
-   * a frontier vision model returning JSON directly; `ionos` is an
+   * The DEFAULT vision/OCR backend for image and PDF documents: it serves
+   * every request whose tool input does not name a provider explicitly
+   * (see ocrProviderSchema and the extract_* tools' `provider` parameter).
+   * The other provider stays selectable per request, but only if its own
+   * credentials are configured - see createVisionProviders in mcp/server.ts.
+   *
+   * `ionos` is the default because it is the cost-effective path: an
    * EU-hosted transcription-only OCR (LightOnOCR) whose markdown output is
-   * parsed server-side - far cheaper, lower recall, unrecognized fields
-   * left empty. XML/.p7m documents never reach either one.
+   * parsed server-side - far cheaper than a frontier vision model, lower
+   * recall, unrecognized fields left empty. XML/.p7m documents never reach
+   * any provider.
    */
-  OCR_PROVIDER: z.enum(['anthropic', 'ionos']).default('anthropic'),
+  OCR_PROVIDER: ocrProviderSchema.default('ionos'),
 
-  // Required only when OCR_PROVIDER=anthropic (see the refinement below):
-  // an IONOS-only deployment must not be forced to hold an Anthropic key.
+  // Credentials are optional per se and required only for the provider
+  // named by OCR_PROVIDER (see the refinement below): an IONOS-only
+  // deployment must not be forced to hold an Anthropic key. Filling in a
+  // second provider's credentials is what makes that provider selectable
+  // from the tool input.
   ANTHROPIC_API_KEY: optionalCredential(),
   VISION_MODEL: optionalCredential(),
 
-  // Required only when OCR_PROVIDER=ionos.
   IONOS_BASE_URL: optionalCredential().pipe(
     z
       .string()
@@ -90,14 +104,22 @@ const baseEnvSchema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 });
 
-// Which credentials are mandatory depends on the selected provider, so the
-// check belongs here rather than on the individual fields. Startup still
-// fails fast, and the message names the variable the operator has to set.
-const REQUIRED_BY_PROVIDER = {
+/**
+ * Which credentials each provider needs. Only the ones of the DEFAULT
+ * provider are mandatory (see the refinement below); the same map also
+ * tells mcp/server.ts which providers are fully configured, and therefore
+ * selectable from the tool input.
+ */
+export const REQUIRED_BY_PROVIDER = {
   anthropic: ['ANTHROPIC_API_KEY', 'VISION_MODEL'],
   ionos: ['IONOS_BASE_URL', 'IONOS_API_TOKEN', 'IONOS_OCR_MODEL'],
 } as const;
 
+// The default provider must be usable at startup, so its credentials are
+// checked here rather than on the individual fields: startup fails fast and
+// the message names the variable the operator has to set. A non-default
+// provider with missing credentials is NOT a startup error - it simply
+// stays unavailable, and a request naming it gets a clear error instead.
 const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   for (const field of REQUIRED_BY_PROVIDER[env.OCR_PROVIDER]) {
     if (env[field] === undefined) {
@@ -111,6 +133,13 @@ const envSchema = baseEnvSchema.superRefine((env, ctx) => {
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+/** The providers whose credentials are all present in this configuration. */
+export function configuredProviders(env: Env): readonly OcrProviderName[] {
+  return OCR_PROVIDER_NAMES.filter((provider) =>
+    REQUIRED_BY_PROVIDER[provider].every((field) => env[field] !== undefined),
+  );
+}
 
 /**
  * Validates the process environment at startup (fail-fast): this is the

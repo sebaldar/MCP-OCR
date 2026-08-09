@@ -78,6 +78,23 @@ export const documentInputOrPartsSchema: z.ZodType<DocumentInputOrParts> = z.uni
   z.array(documentInputSchema).min(1).max(MAX_SCHEMA_DOCUMENT_PARTS),
 ]);
 
+/**
+ * The OCR/vision backends a request may be served by. This list is part of
+ * the tool input contract (the caller may name one per request) *and* of
+ * the server configuration (OCR_PROVIDER names the default), so it lives
+ * here, next to the other input schemas, and config/env.ts reuses it rather
+ * than declaring a second enum that could drift.
+ *
+ * `anthropic` is a frontier vision model returning JSON directly; `ionos`
+ * is an EU-hosted transcription-only OCR whose markdown is parsed
+ * server-side. XML/.p7m documents never reach either one.
+ */
+export const OCR_PROVIDER_NAMES = ['anthropic', 'ionos'] as const;
+
+export const ocrProviderSchema = z.enum(OCR_PROVIDER_NAMES);
+
+export type OcrProviderName = z.infer<typeof ocrProviderSchema>;
+
 export const confidenceSchema = z.number().min(0).max(1);
 
 export const warningsSchema = z.array(z.string());

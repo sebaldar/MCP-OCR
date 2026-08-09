@@ -6,6 +6,7 @@ import type { ExtractionOutputBase } from '../schemas/base.schema';
 export type ExtractionErrorCode =
   | 'invalid_json'
   | 'missing_ocr_text_parser'
+  | 'provider_not_configured'
   | 'schema_validation_failed'
   | 'unsupported_mime_type_for_tool'
   | 'too_many_document_parts'

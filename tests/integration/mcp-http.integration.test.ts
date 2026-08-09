@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type {
@@ -8,11 +9,13 @@ import type {
   VisionExtractionResult,
   VisionProvider,
 } from '../../src/providers/vision.provider';
+import type { OcrProviderName } from '../../src/schemas/base.schema';
 import type { DemographicsOutput } from '../../src/schemas/demographics.schema';
 import {
   TEST_AUTH_TOKEN as AUTH_TOKEN,
   connectClient,
   startServer,
+  startServerWithProviders,
   type RunningServer,
 } from './support/mcp-test-server';
 
@@ -245,5 +248,103 @@ describe('mcp-ocr-anagrafica HTTP + MCP integration', () => {
     const [content] = result.content as Array<{ type: string; text: string }>;
     const parsedError: unknown = JSON.parse(content!.text);
     expect(parsedError).toMatchObject({ code: 'too_many_document_parts' });
+  });
+
+  describe('provider selection from the tool input', () => {
+    // The default in testEnv is `ionos`, so each stub reports which backend
+    // actually served the call and the assertions never depend on a
+    // provider's real behavior.
+    function providerStubs(
+      available: readonly OcrProviderName[] = ['anthropic', 'ionos'],
+    ): ReadonlyMap<OcrProviderName, VisionProvider> {
+      return new Map(
+        available.map((provider) => [
+          provider,
+          stubVisionProvider(
+            JSON.stringify(demographicsResult({ ragione_sociale: `served-by-${provider}` })),
+          ),
+        ]),
+      );
+    }
+
+    async function extract(provider?: OcrProviderName): Promise<CallToolResult> {
+      activeClient = await connectClient(activeServer!.baseUrl, AUTH_TOKEN);
+      const documentBytes = readFileSync(join(FIXTURES_DIR, 'sample.png'));
+      return (await activeClient.callTool({
+        name: 'extract_demographics',
+        arguments: {
+          document: {
+            type: 'base64',
+            data: documentBytes.toString('base64'),
+            mimeType: 'image/png',
+          },
+          ...(provider ? { provider } : {}),
+        },
+      })) as CallToolResult;
+    }
+
+    it('declares provider as an optional tool input alongside document', async () => {
+      activeServer = await startServerWithProviders(providerStubs());
+      activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);
+
+      const { tools } = await activeClient.listTools();
+
+      const inputSchema = tools.find((tool) => tool.name === 'extract_demographics')?.inputSchema;
+      expect(inputSchema?.properties).toHaveProperty('provider');
+      expect(inputSchema?.required).toEqual(['document']);
+    });
+
+    it('falls back to the deployment default when the input names no provider', async () => {
+      activeServer = await startServerWithProviders(providerStubs());
+
+      const result = await extract();
+
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({ ragione_sociale: 'served-by-ionos' });
+    });
+
+    it('routes the call to the provider named in the input', async () => {
+      activeServer = await startServerWithProviders(providerStubs());
+
+      const result = await extract('anthropic');
+
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({ ragione_sociale: 'served-by-anthropic' });
+    });
+
+    it('returns a stable-coded error when the named provider is not configured', async () => {
+      activeServer = await startServerWithProviders(providerStubs(['ionos']));
+
+      const result = await extract('anthropic');
+
+      expect(result.isError).toBe(true);
+      const [content] = result.content as Array<{ type: string; text: string }>;
+      const parsedError: unknown = JSON.parse(content!.text);
+      expect(parsedError).toMatchObject({ code: 'provider_not_configured' });
+    });
+
+    it('rejects an unknown provider name at the schema boundary', async () => {
+      activeServer = await startServerWithProviders(providerStubs());
+      activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);
+
+      const documentBytes = readFileSync(join(FIXTURES_DIR, 'sample.png'));
+      const result = await activeClient.callTool({
+        name: 'extract_demographics',
+        arguments: {
+          document: {
+            type: 'base64',
+            data: documentBytes.toString('base64'),
+            mimeType: 'image/png',
+          },
+          provider: 'some-other-vendor',
+        },
+      });
+
+      // Rejected by the SDK's own input validation, before any provider is
+      // resolved: the document never leaves the process.
+      expect(result.isError).toBe(true);
+      const [content] = result.content as Array<{ type: string; text: string }>;
+      expect(content!.text).toContain('provider');
+    });
   });
 });

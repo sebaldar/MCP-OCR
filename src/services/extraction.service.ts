@@ -6,6 +6,7 @@ import { isVisionImageMimeType } from '../providers/vision.provider';
 import type {
   DocumentInputOrParts,
   ExtractionOutputBase,
+  OcrProviderName,
   SupportedMimeType,
 } from '../schemas/base.schema';
 import { sha256Hex } from '../utils/hash';
@@ -15,6 +16,14 @@ import type { ExtractionStrategy } from './extraction-strategy';
 import type { MergeService } from './merge.service';
 
 export interface ExtractionOptions<T> {
+  /**
+   * OCR/vision backend chosen by the caller in the tool input. Unlike every
+   * other field here this one is request-scoped, not tool configuration:
+   * when omitted, the deployment's default provider is used. A provider
+   * the deployment has no credentials for is rejected with a stable
+   * 'provider_not_configured' error.
+   */
+  readonly provider?: OcrProviderName;
   /**
    * Field names (dot-notation for nested fields) whose divergent, non-null
    * values across pages should produce an explicit warning during merge.
@@ -67,11 +76,19 @@ function isStructuredDocumentMimeType(mimeType: SupportedMimeType): boolean {
  * visual documents (image/PDF) go through `VisionExtractionStrategy`,
  * XML/.p7m documents go through `ParserExtractionStrategy`. This class
  * only knows *that* the two exist, never how either one works.
+ *
+ * There is one vision strategy per configured OCR provider, since each
+ * wraps a different `VisionProvider`: the caller may name one per request
+ * and the rest of the pipeline (PDF rendering, retry, merge, validation)
+ * is identical either way. Which providers exist is decided at startup
+ * from the credentials present in the environment - see
+ * createVisionProviders in mcp/server.ts.
  */
 export class ExtractionService {
   constructor(
     private readonly documentLoader: DocumentLoader,
-    private readonly visionStrategy: ExtractionStrategy,
+    private readonly visionStrategies: ReadonlyMap<OcrProviderName, ExtractionStrategy>,
+    private readonly defaultProvider: OcrProviderName,
     private readonly parserStrategy: ExtractionStrategy,
     private readonly mergeService: MergeService,
     private readonly maxDocumentParts: number,
@@ -116,7 +133,7 @@ export class ExtractionService {
         );
       }
 
-      const strategy = this.selectStrategy(loaded[0]!.mimeType);
+      const strategy = this.selectStrategy(loaded[0]!.mimeType, options.provider);
       const pageResults = await strategy.extractPages(loaded, {
         systemPrompt,
         schema,
@@ -155,7 +172,28 @@ export class ExtractionService {
     }
   }
 
-  private selectStrategy(mimeType: SupportedMimeType): ExtractionStrategy {
-    return isStructuredDocumentMimeType(mimeType) ? this.parserStrategy : this.visionStrategy;
+  // The requested provider is only consulted for documents that actually
+  // reach a provider: an XML/.p7m document is parsed deterministically, so
+  // naming a provider for it is harmless and simply has no effect.
+  private selectStrategy(
+    mimeType: SupportedMimeType,
+    provider: OcrProviderName | undefined,
+  ): ExtractionStrategy {
+    if (isStructuredDocumentMimeType(mimeType)) {
+      return this.parserStrategy;
+    }
+    const selected = provider ?? this.defaultProvider;
+    const strategy = this.visionStrategies.get(selected);
+    if (!strategy) {
+      // Naming a provider the deployment holds no credentials for is a
+      // client mistake, not an internal failure: the message says which
+      // provider is unavailable and never why (credentials are never
+      // mentioned to the client).
+      throw new ExtractionError(
+        'provider_not_configured',
+        `the OCR provider "${selected}" is not available on this server`,
+      );
+    }
+    return strategy;
   }
 }

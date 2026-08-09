@@ -140,9 +140,33 @@ campo estratto: la lettura è deterministica, non c'è ambiguità visiva da
 esprimere (a differenza dell'OCR, dove la confidence riflette l'incertezza
 del modello).
 
-Con `OCR_PROVIDER=ionos` la `confidence` di ogni campo letto è invece la
+Con il provider `ionos` la `confidence` di ogni campo letto è invece la
 costante `0.5`: il modello trascrive e basta, quindi non esiste una stima
 per campo da riportare — vedi [Scelta del provider OCR](#scelta-del-provider-ocr).
+
+### Parametri di input
+
+Entrambi i tool accettano gli stessi due parametri:
+
+| Parametro  | Obbligatorio | Valori                                                                                  | Descrizione                                                                                  |
+| ---------- | ------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `document` | sì           | `{ type: "base64", data, mimeType }` o `{ type: "url", url }`, oppure un array di parti | Il documento da elaborare — vedi [Documenti multi-parte](#documenti-multi-parte-fronteretro) |
+| `provider` | no           | `ionos` \| `anthropic`                                                                  | Backend OCR/Vision da usare per **questa** richiesta                                         |
+
+```json
+{
+  "document": { "type": "base64", "data": "<...>", "mimeType": "image/jpeg" },
+  "provider": "anthropic"
+}
+```
+
+Se `provider` è omesso si usa il default del deployment (`OCR_PROVIDER`,
+default `ionos`): un client che non conosce il parametro continua a
+funzionare senza modifiche. Chiedere un provider di cui il server non ha le
+credenziali restituisce l'errore stabile `provider_not_configured`; un
+valore non previsto è rifiutato dallo schema di input prima di qualunque
+elaborazione. Sui documenti XML/`.p7m` il parametro è ininfluente: quel ramo
+non passa da nessun provider.
 
 ## Documenti multi-parte (fronte/retro)
 
@@ -201,7 +225,7 @@ ereditano senza alcuna modifica al proprio file, e un futuro
 | Services (strategy)  | `src/services/extraction-strategy.ts`, `vision.strategy.ts`, `parser.strategy.ts` | Interfaccia `ExtractionStrategy` e le sue due implementazioni (Vision, Parser deterministico)                                                                                  |
 | Document             | `src/document/loader.ts`, `base64.loader.ts`, `url.loader.ts`, `pdf.renderer.ts`  | Caricamento documento (base64/URL con protezioni SSRF) e rendering PDF via `pdftoppm`                                                                                          |
 | Document (XML/P7M)   | `src/document/xml.parser.ts`, `p7m.unwrapper.ts`                                  | Parsing FatturaPA deterministico (no DTD/entità esterne, allegati scartati) ed estrazione del contenuto da una busta `.p7m` (nessuna verifica firma)                           |
-| Document (testo OCR) | `src/document/text.parser.ts`, `text.fields.ts`                                   | Recupero dei campi da una trascrizione OCR in markdown (ramo `OCR_PROVIDER=ionos`): pattern matching, mai inferenze; ciò che non riconosce resta `null`                        |
+| Document (testo OCR) | `src/document/text.parser.ts`, `text.fields.ts`                                   | Recupero dei campi da una trascrizione OCR in markdown (ramo `provider=ionos`): pattern matching, mai inferenze; ciò che non riconosce resta `null`                            |
 | Prompts              | `src/prompts/*.system.md`                                                         | Prompt di sistema versionati come file, mai hardcodati nel codice                                                                                                              |
 | Schemas              | `src/schemas/*.schema.ts`                                                         | Contratti Zod di input/output                                                                                                                                                  |
 | Normalizers          | `src/normalizers/*`                                                               | Normalizzazione dei campi estratti (ragione sociale, P.IVA, indirizzo, telefono, email)                                                                                        |
@@ -303,42 +327,57 @@ modulo.
 
 Copiare `.env.example` in `.env` e valorizzare:
 
-| Variabile                 | Descrizione                                                   | Default            |
-| ------------------------- | ------------------------------------------------------------- | ------------------ |
-| `OCR_PROVIDER`            | Backend OCR/Vision: `anthropic` o `ionos`                     | `anthropic`        |
-| `ANTHROPIC_API_KEY`       | API key del provider Anthropic                                | — (se `anthropic`) |
-| `VISION_MODEL`            | Modello Vision Anthropic da utilizzare                        | — (se `anthropic`) |
-| `IONOS_BASE_URL`          | Endpoint OpenAI-compatible IONOS (`.../v1`)                   | — (se `ionos`)     |
-| `IONOS_API_TOKEN`         | Bearer token IONOS AI Model Hub                               | — (se `ionos`)     |
-| `IONOS_OCR_MODEL`         | Modello OCR (es. `lightonai/LightOnOCR-2-1B`)                 | — (se `ionos`)     |
-| `MCP_AUTH_TOKEN`          | Bearer token richiesto su `/mcp`                              | — (obbligatoria)   |
-| `HTTP_PORT`               | Porta di ascolto HTTP interna                                 | `3000`             |
-| `TRUST_PROXY`             | Rispetta `X-Forwarded-For` (dietro reverse proxy)             | `true`             |
-| `RATE_LIMIT_WINDOW_MS`    | Finestra del rate limit                                       | `60000`            |
-| `RATE_LIMIT_MAX_REQUESTS` | Richieste massime per finestra (per IP e per token)           | `30`               |
-| `MAX_FILE_SIZE_MB`        | Dimensione massima **per parte** di documento                 | `10`               |
-| `MAX_PDF_PAGES`           | Numero massimo di pagine PDF elaborabili                      | `10`               |
-| `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`              |
-| `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`                |
-| `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`            |
-| `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`                |
-| `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`             |
+| Variabile                 | Descrizione                                                   | Default          |
+| ------------------------- | ------------------------------------------------------------- | ---------------- |
+| `OCR_PROVIDER`            | Backend OCR/Vision **di default**: `ionos` o `anthropic`      | `ionos`          |
+| `ANTHROPIC_API_KEY`       | API key del provider Anthropic                                | — (vedi sotto)   |
+| `VISION_MODEL`            | Modello Vision Anthropic da utilizzare                        | — (vedi sotto)   |
+| `IONOS_BASE_URL`          | Endpoint OpenAI-compatible IONOS (`.../v1`)                   | — (vedi sotto)   |
+| `IONOS_API_TOKEN`         | Bearer token IONOS AI Model Hub                               | — (vedi sotto)   |
+| `IONOS_OCR_MODEL`         | Modello OCR (es. `lightonai/LightOnOCR-2-1B`)                 | — (vedi sotto)   |
+| `MCP_AUTH_TOKEN`          | Bearer token richiesto su `/mcp`                              | — (obbligatoria) |
+| `HTTP_PORT`               | Porta di ascolto HTTP interna                                 | `3000`           |
+| `TRUST_PROXY`             | Rispetta `X-Forwarded-For` (dietro reverse proxy)             | `true`           |
+| `RATE_LIMIT_WINDOW_MS`    | Finestra del rate limit                                       | `60000`          |
+| `RATE_LIMIT_MAX_REQUESTS` | Richieste massime per finestra (per IP e per token)           | `30`             |
+| `MAX_FILE_SIZE_MB`        | Dimensione massima **per parte** di documento                 | `10`             |
+| `MAX_PDF_PAGES`           | Numero massimo di pagine PDF elaborabili                      | `10`             |
+| `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`            |
+| `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`              |
+| `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`          |
+| `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`              |
+| `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`           |
 
-Le credenziali sono richieste **solo per il provider selezionato**: con
-`OCR_PROVIDER=ionos` le variabili `ANTHROPIC_API_KEY`/`VISION_MODEL` possono
-restare vuote in `.env` (una assegnazione vuota vale "non impostata"), e
-viceversa. Se manca una variabile che il provider scelto richiede, l'avvio
-fallisce nominando la variabile.
+Obbligatorie all'avvio sono **solo le credenziali del provider di default**
+(`OCR_PROVIDER`): con `OCR_PROVIDER=ionos` le variabili
+`ANTHROPIC_API_KEY`/`VISION_MODEL` possono restare vuote in `.env` (una
+assegnazione vuota vale "non impostata"), e viceversa. Se manca una
+variabile che il provider di default richiede, l'avvio fallisce nominando la
+variabile.
+
+Compilare **anche** il blocco dell'altro provider è ciò che lo rende
+selezionabile per singola richiesta tramite il parametro `provider`: le
+credenziali sono l'unico interruttore, non esiste una lista separata di
+provider abilitati. Un provider configurato a metà resta indisponibile, così
+l'errore arriva come `provider_not_configured` e non come una chiamata al
+provider con un token vuoto.
 
 ### Scelta del provider OCR
 
-|                         | `anthropic` (default)          | `ionos`                                           |
-| ----------------------- | ------------------------------ | ------------------------------------------------- |
-| Modello                 | Vision di frontiera            | LightOnOCR su IONOS AI Model Hub (EU)             |
-| Output del modello      | JSON già strutturato           | trascrizione markdown                             |
-| Estrazione campi        | fatta dal modello              | fatta dal backend (`src/document/text.parser.ts`) |
-| Costo indicativo        | riferimento                    | ~1/30                                             |
-| `confidence` restituita | per campo, stimata dal modello | costante `0.5` su ogni campo letto                |
+|                         | `ionos` (default)                                 | `anthropic`                    |
+| ----------------------- | ------------------------------------------------- | ------------------------------ |
+| Modello                 | LightOnOCR su IONOS AI Model Hub (EU)             | Vision di frontiera            |
+| Output del modello      | trascrizione markdown                             | JSON già strutturato           |
+| Estrazione campi        | fatta dal backend (`src/document/text.parser.ts`) | fatta dal modello              |
+| Costo indicativo        | ~1/30                                             | riferimento                    |
+| `confidence` restituita | costante `0.5` su ogni campo letto                | per campo, stimata dal modello |
+
+La scelta è **per richiesta**: `OCR_PROVIDER` fissa solo il default, e il
+client può chiedere l'altro backend con il parametro `provider` (per esempio
+`ionos` per il grosso dei documenti e `anthropic` per quelli che il parser
+di testo ha reso troppo incompleti). Il resto della pipeline — rendering
+PDF, retry, merge multipagina, post-processing, validazione Zod — è identico
+nei due casi.
 
 `ionos` è la scelta di costo: LightOnOCR **trascrive** la pagina e non ha una
 modalità JSON, quindi i campi vengono riconosciuti server-side con pattern
@@ -367,7 +406,7 @@ Due dettagli di implementazione che vale la pena conoscere:
   trasformare una ragione sociale di due parole in una persona inesistente.
 
 Il ramo XML/`.p7m` (`extract_invoice`) è deterministico e **non passa da
-nessun provider**: la scelta di `OCR_PROVIDER` non lo tocca, e per le fatture
+nessun provider**: né `OCR_PROVIDER` né il parametro `provider` lo toccano, e per le fatture
 elettroniche il risultato resta identico e a costo zero.
 
 ## Sicurezza dell'endpoint remoto
