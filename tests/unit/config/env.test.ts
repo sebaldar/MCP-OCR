@@ -22,6 +22,7 @@ function env(overrides: Partial<Env> = {}): Env {
     MAX_PDF_PAGES: 10,
     PDF_RENDER_DPI: 150,
     MAX_DOCUMENT_PARTS: 4,
+    VISION_MAX_OUTPUT_TOKENS: 16384,
     REQUEST_TIMEOUT_MS: 60000,
     MAX_RETRIES: 3,
     LOG_LEVEL: 'error',

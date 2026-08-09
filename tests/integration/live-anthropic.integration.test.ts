@@ -32,7 +32,7 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
       throw new Error('RUN_LIVE_TESTS=1 requires ANTHROPIC_API_KEY and VISION_MODEL to be set');
     }
 
-    const visionProvider = new AnthropicVisionProvider(new Anthropic({ apiKey }), model, 60000);
+    const visionProvider = new AnthropicVisionProvider(new Anthropic({ apiKey }), model, 60000, 16384);
 
     const env: Env = {
       OCR_PROVIDER: 'anthropic',
@@ -47,6 +47,7 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
       MAX_PDF_PAGES: 10,
       PDF_RENDER_DPI: 150,
       MAX_DOCUMENT_PARTS: 4,
+      VISION_MAX_OUTPUT_TOKENS: 16384,
       REQUEST_TIMEOUT_MS: 60000,
       MAX_RETRIES: 3,
       LOG_LEVEL: 'info',

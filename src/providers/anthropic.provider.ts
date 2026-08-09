@@ -7,7 +7,6 @@ import type {
 } from './vision.provider';
 import { VisionProviderError } from './vision.provider';
 
-const MAX_OUTPUT_TOKENS = 4096;
 const USER_INSTRUCTION =
   'Extract the data from the attached image following the system instructions exactly.';
 
@@ -46,6 +45,7 @@ export class AnthropicVisionProvider implements VisionProvider {
     private readonly client: Anthropic,
     private readonly model: string,
     private readonly requestTimeoutMs: number,
+    private readonly maxOutputTokens: number,
   ) {}
 
   async extract(request: VisionExtractionRequest): Promise<VisionExtractionResult> {
@@ -53,7 +53,7 @@ export class AnthropicVisionProvider implements VisionProvider {
       const response = await this.client.messages.create(
         {
           model: this.model,
-          max_tokens: MAX_OUTPUT_TOKENS,
+          max_tokens: this.maxOutputTokens,
           system: request.systemPrompt,
           messages: [
             {
@@ -77,6 +77,17 @@ export class AnthropicVisionProvider implements VisionProvider {
         },
         { timeout: this.requestTimeoutMs },
       );
+
+      // Checked before the text is even assembled: a truncated answer is
+      // usually still parseable-looking prose or a JSON object missing its
+      // closing braces, and letting it reach JSON.parse would report a
+      // budget problem as a malformed-model problem.
+      if (response.stop_reason === 'max_tokens') {
+        throw new VisionProviderError(
+          'output_truncated',
+          'the extraction output exceeded the configured token budget and was cut off',
+        );
+      }
 
       const rawText = response.content
         .filter((block): block is Anthropic.TextBlock => block.type === 'text')

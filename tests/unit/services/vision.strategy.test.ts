@@ -5,6 +5,7 @@ import type { Mock } from 'vitest';
 import type { LoadedDocument } from '../../../src/document/loader';
 import type { PdfRenderer } from '../../../src/document/pdf.renderer';
 import type { VisionImage, VisionProvider } from '../../../src/providers/vision.provider';
+import { VisionProviderError } from '../../../src/providers/vision.provider';
 import { confidenceFieldsSchema, confidenceSchema, warningsSchema } from '../../../src/schemas/base.schema';
 import type { ExtractionStrategyContext } from '../../../src/services/extraction-strategy';
 import { VisionExtractionStrategy } from '../../../src/services/vision.strategy';
@@ -88,6 +89,21 @@ describe('VisionExtractionStrategy', () => {
     expect(pages).toEqual([pageOutput({ value: 'front' }), pageOutput({ value: 'back' })]);
     expect(pdfRenderer.render).not.toHaveBeenCalled();
     expect(visionProvider.extract).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a budget-truncated answer, which would be cut at the same place', async () => {
+    const pdfRenderer = fakePdfRenderer();
+    const visionProvider = fakeVisionProvider();
+    visionProvider.extract.mockRejectedValue(
+      new VisionProviderError('output_truncated', 'output was cut off'),
+    );
+    const strategy = new VisionExtractionStrategy(pdfRenderer, visionProvider, 3);
+    const loaded: LoadedDocument = { data: Buffer.from('image'), mimeType: 'image/png' };
+
+    await expect(strategy.extractPages([loaded], context())).rejects.toMatchObject({
+      code: 'output_truncated',
+    });
+    expect(visionProvider.extract).toHaveBeenCalledTimes(1);
   });
 
   // Defensive-only: ExtractionService's selectStrategy never routes

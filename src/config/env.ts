@@ -98,6 +98,17 @@ const baseEnvSchema = z.object({
   // clearer 'too_many_document_parts' - failing fast at startup instead.
   MAX_DOCUMENT_PARTS: z.coerce.number().int().positive().max(20).default(4),
 
+  /**
+   * Output token budget for a single provider call (one page). It has to
+   * fit the WHOLE extraction result, and the dominant cost is not the
+   * document but `confidence_fields`, which grows with every line item of
+   * an invoice (righe.0.*, righe.1.*, ...). At 4096 a photographed invoice
+   * of ~15 rows was cut mid-object, so the default leaves generous room:
+   * only tokens actually generated are billed, which makes a high ceiling
+   * effectively free for the short results that are the common case.
+   */
+  VISION_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(16384),
+
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   MAX_RETRIES: z.coerce.number().int().min(0).default(3),
 

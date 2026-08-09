@@ -344,6 +344,7 @@ Copiare `.env.example` in `.env` e valorizzare:
 | `MAX_PDF_PAGES`           | Numero massimo di pagine PDF elaborabili                      | `10`             |
 | `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`            |
 | `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`              |
+| `VISION_MAX_OUTPUT_TOKENS` | Budget di token in uscita per chiamata al provider            | `16384`          |
 | `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`          |
 | `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`              |
 | `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`           |

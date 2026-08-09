@@ -32,6 +32,7 @@ export function testEnv(overrides: Partial<Env> = {}): Env {
     MAX_PDF_PAGES: 10,
     PDF_RENDER_DPI: 150,
     MAX_DOCUMENT_PARTS: 4,
+    VISION_MAX_OUTPUT_TOKENS: 16384,
     REQUEST_TIMEOUT_MS: 5000,
     MAX_RETRIES: 0,
     LOG_LEVEL: 'error',

@@ -36,8 +36,21 @@ export interface VisionExtractionResult {
 // implementation must translate its own SDK/HTTP errors into one of these
 // codes, so that retry orchestration (applied by the caller) never needs
 // to know which concrete provider is in use.
+//
+// `output_truncated` is the one code that is not a transport failure: the
+// model answered, but ran out of output budget mid-answer. It gets its own
+// code because the alternative is reporting a perfectly well-formed but
+// half-written JSON object as `invalid_json`, which sends whoever reads the
+// error looking for a malformed model instead of a document too dense for
+// the configured limit. It is never retryable: the same request would be
+// cut at exactly the same place.
 export type VisionProviderErrorCode =
-  'timeout' | 'rate_limited' | 'unavailable' | 'invalid_request' | 'unknown';
+  | 'timeout'
+  | 'rate_limited'
+  | 'unavailable'
+  | 'invalid_request'
+  | 'output_truncated'
+  | 'unknown';
 
 export class VisionProviderError extends Error {
   readonly code: VisionProviderErrorCode;

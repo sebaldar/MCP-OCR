@@ -67,12 +67,14 @@ function createVisionProvider(env: Env, provider: OcrProviderName): VisionProvid
       required(env.IONOS_API_TOKEN, 'IONOS_API_TOKEN'),
       required(env.IONOS_OCR_MODEL, 'IONOS_OCR_MODEL'),
       env.REQUEST_TIMEOUT_MS,
+      env.VISION_MAX_OUTPUT_TOKENS,
     );
   }
   return new AnthropicVisionProvider(
     new Anthropic({ apiKey: required(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY') }),
     required(env.VISION_MODEL, 'VISION_MODEL'),
     env.REQUEST_TIMEOUT_MS,
+    env.VISION_MAX_OUTPUT_TOKENS,
   );
 }
 

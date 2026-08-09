@@ -5,8 +5,6 @@ import type {
 } from './vision.provider';
 import { VisionProviderError } from './vision.provider';
 
-const MAX_OUTPUT_TOKENS = 8192;
-
 // LightOnOCR is a transcription model, not an instruction-following one: it
 // has no JSON mode and does not honour a task-specific system prompt. The
 // caller's system prompt (which asks for a JSON object) is therefore
@@ -17,7 +15,23 @@ const OCR_INSTRUCTION =
   'Transcribe every text element of this document to markdown, preserving reading order, labels and table structure. Do not summarize, translate or omit anything.';
 
 interface ChatCompletionResponse {
-  readonly choices?: ReadonlyArray<{ readonly message?: { readonly content?: unknown } }>;
+  readonly choices?: ReadonlyArray<{
+    readonly message?: { readonly content?: unknown };
+    readonly finish_reason?: unknown;
+  }>;
+}
+
+// The OpenAI-compatible spelling of Anthropic's `stop_reason: 'max_tokens'`.
+// Here a cut transcription is even more insidious than on the JSON path: the
+// tool's text parser would happily read the surviving part and return a
+// half-empty record with no error at all, so the truncation has to be caught
+// where it is still visible.
+function isTruncated(payload: unknown): boolean {
+  if (!isRecord(payload)) {
+    return false;
+  }
+  const { choices } = payload as ChatCompletionResponse;
+  return choices?.[0]?.finish_reason === 'length';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -77,6 +91,7 @@ export class IonosOcrProvider implements VisionProvider {
     private readonly apiToken: string,
     private readonly model: string,
     private readonly requestTimeoutMs: number,
+    private readonly maxOutputTokens: number,
   ) {}
 
   async extract(request: VisionExtractionRequest): Promise<VisionExtractionResult> {
@@ -92,7 +107,7 @@ export class IonosOcrProvider implements VisionProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          max_tokens: MAX_OUTPUT_TOKENS,
+          max_tokens: this.maxOutputTokens,
           // Transcription must be reproducible: no sampling.
           temperature: 0,
           messages: [
@@ -122,6 +137,13 @@ export class IonosOcrProvider implements VisionProvider {
       throw new VisionProviderError('unknown', 'vision provider returned a malformed response', {
         cause: error,
       });
+    }
+
+    if (isTruncated(payload)) {
+      throw new VisionProviderError(
+        'output_truncated',
+        'the extraction output exceeded the configured token budget and was cut off',
+      );
     }
 
     const rawText = readContent(payload);

@@ -8,8 +8,10 @@ const BASE_URL = 'https://openai.inference.de-txl.ionos.com/v1';
 const TOKEN = 'test-token';
 const MODEL = 'lightonai/LightOnOCR-2-1B';
 
+const MAX_TOKENS = 16384;
+
 function provider(timeoutMs = 5000): IonosOcrProvider {
-  return new IonosOcrProvider(BASE_URL, TOKEN, MODEL, timeoutMs);
+  return new IonosOcrProvider(BASE_URL, TOKEN, MODEL, timeoutMs, MAX_TOKENS);
 }
 
 const request: VisionExtractionRequest = {
@@ -39,6 +41,36 @@ describe('IonosOcrProvider', () => {
     expect(provider().outputFormat).toBe('text');
   });
 
+  it('rejects a transcription cut short by the token budget', async () => {
+    // Left unchecked this is worse than on the JSON path: the text parser
+    // would read the surviving half and return a partially empty record
+    // with no error at all, so the operator would never know why fields
+    // are missing.
+    mockFetch(() =>
+      Promise.resolve(
+        jsonResponse({
+          choices: [{ message: { content: '# Fattura\n\nprima riga' }, finish_reason: 'length' }],
+        }),
+      ),
+    );
+
+    await expect(provider().extract(request)).rejects.toMatchObject({
+      code: 'output_truncated',
+    });
+  });
+
+  it('accepts a transcription that finished normally', async () => {
+    mockFetch(() =>
+      Promise.resolve(
+        jsonResponse({
+          choices: [{ message: { content: '# Fattura' }, finish_reason: 'stop' }],
+        }),
+      ),
+    );
+
+    await expect(provider().extract(request)).resolves.toEqual({ rawText: '# Fattura' });
+  });
+
   it('posts the image as a data URI to the OpenAI-compatible endpoint and returns the transcription', async () => {
     const spy = mockFetch(() =>
       Promise.resolve(jsonResponse({ choices: [{ message: { content: '# Fattura\n\ntesto' } }] })),
@@ -54,6 +86,7 @@ describe('IonosOcrProvider', () => {
     const body: unknown = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       model: MODEL,
+      max_tokens: MAX_TOKENS,
       temperature: 0,
       messages: [
         {
