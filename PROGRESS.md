@@ -7,7 +7,7 @@ rilevante. Il dettaglio delle modifiche è in `git log`.
 
 | Dove                                     | Versione                                    |
 | ---------------------------------------- | ------------------------------------------- |
-| Produzione                               | `a8636b7`                                   |
+| Produzione                               | `b6703ab`, pubblicata il 2027-01-01         |
 | GitHub, branch `feat/ionos-ocr-provider` | ultimo commit del branch                    |
 | `master`                                 | `1d944e9`, non include il lavoro del branch |
 
@@ -21,11 +21,9 @@ rilevante. Il dettaglio delle modifiche è in `git log`.
 - [x] Merge delle fatture su più pagine e dei riepiloghi IVA (`241b206`)
 - [x] Autenticazione e rate limit prima del body (`e76b274`)
 - [x] Dipendenze di produzione: da 12 vulnerabilità a 1 (`a8636b7`)
-- [x] Retry Anthropic non più moltiplicati (`a38c9a5`, **non ancora in
-      produzione**)
-- [x] Rispetto di `Retry-After` (**non ancora in produzione**)
-- [x] Timeout complessivo dell'estrazione, PDF compresi (**non ancora in
-      produzione**)
+- [x] Retry Anthropic non più moltiplicati (`a38c9a5`)
+- [x] Rispetto di `Retry-After` (`1cb48ad`)
+- [x] Timeout complessivo dell'estrazione, PDF compresi (`a949ffd`)
 - [x] CI su GitHub Actions
 - [x] Makefile, `ARCHITECTURE.md`, `PROGRESS.md`, `AGENTS.md`
 
@@ -35,7 +33,8 @@ In ordine di priorità:
 
 - [ ] Prova reale di `extract_invoice` da un client MCP: fattura fittizia di
       più pagine, passata tramite URL
-- [ ] Unione del branch a `master`
+- [ ] Unione del branch a `master`: pull request aperta, da unire dopo la
+      prova reale
 - [ ] `zod` 4, che chiude l'ultima vulnerabilità di produzione
 - [ ] Messaggi d'errore dei PDF corrotti senza dettagli interni
 - [ ] README, sezione GDPR: citare IONOS oltre ad Anthropic
