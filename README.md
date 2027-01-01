@@ -346,7 +346,7 @@ Copiare `.env.example` in `.env` e valorizzare:
 | `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`              |
 | `VISION_MAX_OUTPUT_TOKENS` | Budget di token in uscita per chiamata al provider            | `16384`          |
 | `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`          |
-| `MAX_RETRIES`             | Tentativi massimi di retry (backoff esponenziale + jitter)    | `3`              |
+| `MAX_RETRIES`             | Retry massimi dopo la prima chiamata (backoff + jitter)       | `3`              |
 | `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`           |
 
 Obbligatorie all'avvio sono **solo le credenziali del provider di default**

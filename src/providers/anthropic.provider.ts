@@ -16,6 +16,17 @@ function mapAnthropicError(error: unknown): VisionProviderError {
       cause: error,
     });
   }
+  // Any other connection failure (reset, DNS, refused) is transient too.
+  if (error instanceof Anthropic.APIConnectionError) {
+    return new VisionProviderError('unavailable', 'vision provider is unreachable', {
+      cause: error,
+    });
+  }
+  if (error instanceof Anthropic.APIError && error.status === 408) {
+    return new VisionProviderError('timeout', 'vision provider request timed out', {
+      cause: error,
+    });
+  }
   if (error instanceof Anthropic.RateLimitError) {
     return new VisionProviderError('rate_limited', 'vision provider rate limit exceeded', {
       cause: error,
@@ -75,7 +86,9 @@ export class AnthropicVisionProvider implements VisionProvider {
             },
           ],
         },
-        { timeout: this.requestTimeoutMs },
+        // The SDK retries twice by default, which would multiply with the
+        // retries VisionExtractionStrategy already applies (MAX_RETRIES).
+        { timeout: this.requestTimeoutMs, maxRetries: 0 },
       );
 
       // Checked before the text is even assembled: a truncated answer is

@@ -37,11 +37,11 @@ describe('AnthropicVisionProvider', () => {
     expect(create).toHaveBeenCalledTimes(1);
     const [body, options] = create.mock.calls[0] as [
       { model: string; system: string; messages: unknown[] },
-      { timeout: number },
+      { timeout: number; maxRetries: number },
     ];
     expect(body.model).toBe('claude-vision');
     expect(body.system).toBe('be careful');
-    expect(options).toEqual({ timeout: 12345 });
+    expect(options).toEqual({ timeout: 12345, maxRetries: 0 });
   });
 
   it('passes the configured output token budget to the SDK', async () => {
@@ -119,6 +119,24 @@ describe('AnthropicVisionProvider', () => {
     await expect(provider.extract({ systemPrompt: 'x', image: IMAGE })).rejects.toMatchObject({
       code: 'unavailable',
     });
+  });
+
+  // These go through the real SDK client, so they also cover the retries it
+  // performs on its own: the retry budget belongs to the caller alone.
+  it.each([
+    ['HTTP 503', () => Promise.resolve(new Response('{}', { status: 503 })), 'unavailable'],
+    ['HTTP 429', () => Promise.resolve(new Response('{}', { status: 429 })), 'rate_limited'],
+    ['HTTP 408', () => Promise.resolve(new Response('{}', { status: 408 })), 'timeout'],
+    ['a dropped connection', () => Promise.reject(new Error('ECONNRESET')), 'unavailable'],
+  ])('makes a single HTTP call on %s and reports it as retryable', async (_label, respond, code) => {
+    const fetchStub = vi.fn(respond);
+    const client = new Anthropic({ apiKey: 'test-key', fetch: fetchStub });
+    const provider = new AnthropicVisionProvider(client, 'claude-vision', 30000, MAX_TOKENS);
+
+    await expect(provider.extract({ systemPrompt: 'x', image: IMAGE })).rejects.toMatchObject({
+      code,
+    });
+    expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 
   it('maps any other APIError to invalid_request', async () => {
