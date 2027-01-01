@@ -122,6 +122,55 @@ describe('mcp-ocr-anagrafica HTTP + MCP integration', () => {
     expect(response.status).toBe(401);
   });
 
+  describe('request body handling order', () => {
+    // Both bodies are rejected by the body parser itself (400 / 413), so a
+    // 401 or 429 proves the request was refused before its body was read.
+    const MALFORMED_BODY = '{not json';
+    const OVERSIZED_BODY = JSON.stringify({ padding: 'x'.repeat(2 * 1024 * 1024) });
+    const SMALL_LIMIT = { MAX_FILE_SIZE_MB: 1, MAX_DOCUMENT_PARTS: 1 };
+
+    function post(baseUrl: string, body: string, token?: string): Promise<Response> {
+      return fetch(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        },
+        body,
+      });
+    }
+
+    const unusedProvider: VisionProvider = {
+      extract: () => Promise.reject(new Error('the provider must not be called')),
+    };
+
+    it.each([
+      ['malformed', MALFORMED_BODY, 400],
+      ['oversized', OVERSIZED_BODY, 413],
+    ])(
+      'reports a %s body only to an authenticated caller, and answers 401 otherwise',
+      async (_label, body, authenticatedStatus) => {
+        activeServer = await startServer(unusedProvider, SMALL_LIMIT);
+
+        expect((await post(activeServer.baseUrl, body)).status).toBe(401);
+        expect((await post(activeServer.baseUrl, body, 'wrong-token')).status).toBe(401);
+        expect((await post(activeServer.baseUrl, body, AUTH_TOKEN)).status).toBe(
+          authenticatedStatus,
+        );
+      },
+    );
+
+    it('counts unauthenticated requests with an unreadable body against the IP rate limit', async () => {
+      activeServer = await startServer(unusedProvider, { RATE_LIMIT_MAX_REQUESTS: 2 });
+
+      const statuses: number[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        statuses.push((await post(activeServer.baseUrl, MALFORMED_BODY)).status);
+      }
+      expect(statuses).toEqual([401, 401, 429]);
+    });
+  });
+
   it('lists extract_demographics as an available tool once authenticated', async () => {
     activeServer = await startServer(stubVisionProvider('{}'));
     activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);

@@ -162,12 +162,15 @@ export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
     keyGenerator: (req) => extractBearerToken(req) ?? 'anonymous',
   });
 
+  // Order matters: rate limiting and authentication only need the headers,
+  // so they run before the body is read. Otherwise anyone could make the
+  // server buffer and parse up to bodyLimitBytes per request without a token.
   app.use(
     '/mcp',
-    express.json({ limit: bodyLimitBytes }),
     ipRateLimiter,
     createBearerAuthMiddleware(authStrategy),
     tokenRateLimiter,
+    express.json({ limit: bodyLimitBytes }),
     createMcpHttpTransport(() => {
       const mcpServer = new McpServer({ name: 'mcp-ocr-anagrafica', version: '0.1.0' });
       registerDemographicsTool(mcpServer, extractionService);

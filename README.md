@@ -421,6 +421,9 @@ confine HTTP è un requisito primario.
   L'architettura predispone un'interfaccia `AuthStrategy` per una futura
   migrazione a OAuth 2.1 (non implementata in questa versione).
 - **Rate limiting**: per IP e per token, configurabile via env.
+- **Ordine dei controlli**: rate limiting e autenticazione usano solo gli
+  header e precedono la lettura del body; una richiesta senza token valido
+  viene rifiutata senza caricarne il contenuto in memoria.
 - **Limite dimensione body**: applicato _prima_ del parsing JSON, coerente
   con `MAX_FILE_SIZE_MB × MAX_DOCUMENT_PARTS` più l'overhead base64 (una
   richiesta può contenere fino a `MAX_DOCUMENT_PARTS` parti immagine, es.
