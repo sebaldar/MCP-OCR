@@ -70,6 +70,37 @@ function isStructuredDocumentMimeType(mimeType: SupportedMimeType): boolean {
 }
 
 /**
+ * Runs `work` for at most `timeoutMs`. On expiry the signal is aborted, so
+ * downloads, poppler processes and provider calls stop, and the caller gets
+ * 'extraction_timeout' right away even if some step is slow to react.
+ */
+async function withDeadline<T>(
+  timeoutMs: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      // Rejected before aborting, so this error wins over the ones that
+      // the interrupted steps are about to raise.
+      reject(
+        new ExtractionError(
+          'extraction_timeout',
+          'the document took too long to process: try again with fewer pages',
+        ),
+      );
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([work(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * The generic extraction engine described in docs/SPEC.md: given a
  * document, a system prompt and a Zod schema, it returns a validated,
  * typed object. `extract_demographics` (and any future extract_invoice,
@@ -98,6 +129,7 @@ export class ExtractionService {
     private readonly parserStrategy: ExtractionStrategy,
     private readonly mergeService: MergeService,
     private readonly maxDocumentParts: number,
+    private readonly extractionTimeoutMs: number,
     private readonly logger: Logger,
   ) {}
 
@@ -125,38 +157,43 @@ export class ExtractionService {
         );
       }
 
-      const loaded = await Promise.all(parts.map((part) => this.documentLoader.load(part)));
-      documentHash = sha256Hex(Buffer.concat(loaded.map((part) => part.data)));
-
-      // Multiple parts (e.g. fronte/retro) only make sense as several
-      // photos of the same physical document: a PDF already has its own
-      // multi-page mechanism, and a structured document (XML/.p7m) is
-      // inherently a single unit - see ParserExtractionStrategy.
-      if (loaded.length > 1 && !loaded.every((part) => isVisionImageMimeType(part.mimeType))) {
-        throw new ExtractionError(
-          'mixed_or_unsupported_document_parts',
-          'multiple document parts are only supported when every part is an image',
+      const result = await withDeadline(this.extractionTimeoutMs, async (signal) => {
+        const loaded = await Promise.all(
+          parts.map((part) => this.documentLoader.load(part, signal)),
         );
-      }
+        documentHash = sha256Hex(Buffer.concat(loaded.map((part) => part.data)));
 
-      const strategy = this.selectStrategy(loaded[0]!.mimeType, options.provider);
-      const pageResults = await strategy.extractPages(loaded, {
-        systemPrompt,
-        schema,
-        parseStructuredDocument: options.parseStructuredDocument,
-        parseOcrText: options.parseOcrText,
-        onRetry: (count) => {
-          retryCount += count;
-        },
+        // Multiple parts (e.g. fronte/retro) only make sense as several
+        // photos of the same physical document: a PDF already has its own
+        // multi-page mechanism, and a structured document (XML/.p7m) is
+        // inherently a single unit - see ParserExtractionStrategy.
+        if (loaded.length > 1 && !loaded.every((part) => isVisionImageMimeType(part.mimeType))) {
+          throw new ExtractionError(
+            'mixed_or_unsupported_document_parts',
+            'multiple document parts are only supported when every part is an image',
+          );
+        }
+
+        const strategy = this.selectStrategy(loaded[0]!.mimeType, options.provider);
+        const pageResults = await strategy.extractPages(loaded, {
+          systemPrompt,
+          schema,
+          parseStructuredDocument: options.parseStructuredDocument,
+          parseOcrText: options.parseOcrText,
+          onRetry: (count) => {
+            retryCount += count;
+          },
+          signal,
+        });
+
+        const processedResults = pageResults.map((page) =>
+          options.postProcess ? options.postProcess(page) : page,
+        );
+        const reconciledResults = options.reconcilePages
+          ? options.reconcilePages(processedResults)
+          : processedResults;
+        return this.mergeService.merge(reconciledResults, options.identifyingFields ?? []);
       });
-
-      const processedResults = pageResults.map((page) =>
-        options.postProcess ? options.postProcess(page) : page,
-      );
-      const reconciledResults = options.reconcilePages
-        ? options.reconcilePages(processedResults)
-        : processedResults;
-      const result = this.mergeService.merge(reconciledResults, options.identifyingFields ?? []);
 
       this.logger.info({
         requestId,

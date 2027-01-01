@@ -37,7 +37,7 @@ check: ## Gate completo: lint, typecheck e test in parallelo
 
 test-docker: ## Test nell'immagine reale (Node 20 e poppler: include i PDF)
 	docker build -q -t $(TEST_IMAGE) .
-	docker run --rm --tmpfs /tmp -w /t \
+	docker run --rm --tmpfs /tmp:exec -w /t \
 		-v "$(CURDIR)/src:/t/src:ro" \
 		-v "$(CURDIR)/tests:/t/tests:ro" \
 		-v "$(CURDIR)/node_modules:/t/node_modules:ro" \

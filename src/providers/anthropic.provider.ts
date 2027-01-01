@@ -91,7 +91,7 @@ export class AnthropicVisionProvider implements VisionProvider {
         },
         // The SDK retries twice by default, which would multiply with the
         // retries VisionExtractionStrategy already applies (MAX_RETRIES).
-        { timeout: this.requestTimeoutMs, maxRetries: 0 },
+        { timeout: this.requestTimeoutMs, maxRetries: 0, signal: request.signal },
       );
 
       // Checked before the text is even assembled: a truncated answer is

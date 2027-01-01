@@ -25,9 +25,20 @@ export class PdfRenderError extends Error {
 // PdfRenderer.render). That directory MUST be backed by tmpfs in
 // production (see docker-compose.yml "tmpfs: /tmp") so rendered pages
 // never actually reach persistent storage.
-function runPopplerProcess(command: string, args: string[], input: Buffer): Promise<Buffer> {
+// Aborting `signal` kills the process. SIGKILL, because a poppler process
+// stuck on a hostile PDF cannot be trusted to honour a polite request.
+function runPopplerProcess(
+  command: string,
+  args: string[],
+  input: Buffer,
+  signal?: AbortSignal,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      signal,
+      killSignal: 'SIGKILL',
+    });
 
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -61,8 +72,8 @@ function runPopplerProcess(command: string, args: string[], input: Buffer): Prom
   });
 }
 
-async function countPages(pdf: Buffer): Promise<number> {
-  const output = await runPopplerProcess('pdfinfo', ['-'], pdf);
+async function countPages(pdf: Buffer, signal?: AbortSignal): Promise<number> {
+  const output = await runPopplerProcess('pdfinfo', ['-'], pdf, signal);
   const match = /^Pages:\s*(\d+)$/m.exec(output.toString('utf8'));
   if (!match) {
     throw new PdfRenderError('render_failed', 'unable to determine PDF page count');
@@ -75,6 +86,7 @@ async function renderPage(
   page: number,
   dpi: number,
   workDir: string,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   const outputPrefix = join(workDir, `page-${String(page)}`);
   await runPopplerProcess(
@@ -92,6 +104,7 @@ async function renderPage(
       outputPrefix,
     ],
     pdf,
+    signal,
   );
   return readFile(`${outputPrefix}.png`);
 }
@@ -102,8 +115,8 @@ export class PdfRenderer {
     private readonly maxPages: number,
   ) {}
 
-  async render(pdf: Buffer): Promise<VisionImage[]> {
-    const pageCount = await countPages(pdf);
+  async render(pdf: Buffer, signal?: AbortSignal): Promise<VisionImage[]> {
+    const pageCount = await countPages(pdf, signal);
 
     if (pageCount === 0) {
       throw new PdfRenderError('empty_pdf', 'PDF has no pages');
@@ -121,7 +134,7 @@ export class PdfRenderer {
       const pages: VisionImage[] = [];
       for (let page = 1; page <= pageCount; page += 1) {
         // Rendered sequentially on purpose, to bound concurrent child processes.
-        const data = await renderPage(pdf, page, this.dpi, workDir);
+        const data = await renderPage(pdf, page, this.dpi, workDir, signal);
         pages.push({ data, mimeType: 'image/png' });
       }
       return pages;

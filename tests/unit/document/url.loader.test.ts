@@ -142,6 +142,21 @@ describe('UrlLoader', () => {
     expect(callback).toHaveBeenLastCalledWith(null, PUBLIC_ADDRESS.address, PUBLIC_ADDRESS.family);
   });
 
+  it('aborts the download when the caller runs out of time', async () => {
+    lookup.mockResolvedValue([PUBLIC_ADDRESS]);
+    mockNextResponse(200, {}, PNG_BODY);
+    const controller = new AbortController();
+    await new UrlLoader(1024 * 1024, 5000).load(
+      { type: 'url', url: 'https://example.com/a.png' },
+      controller.signal,
+    );
+
+    const { signal } = request.mock.calls[0]![0] as unknown as RequestOptions;
+    expect(signal?.aborted).toBe(false);
+    controller.abort();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('rejects a non-https URL before any network activity', async () => {
     const loader = new UrlLoader(1024 * 1024, 5000);
 

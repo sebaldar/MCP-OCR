@@ -12,7 +12,9 @@ export interface RetryOptions {
   /** Invoked right before each retry's backoff sleep, with the 1-based attempt number that is about to run. */
   readonly onRetry?: (attempt: number, error: unknown) => void;
   /** Injectable for tests, so retry delays never actually elapse in the test suite. */
-  readonly sleep?: (ms: number) => Promise<void>;
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Once aborted, no further attempt is made and a pending wait ends at once. */
+  readonly signal?: AbortSignal;
 }
 
 const DEFAULT_BASE_DELAY_MS = 200;
@@ -38,8 +40,16 @@ export function parseRetryAfter(value: string | null | undefined): number | unde
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
 }
 
 /**
@@ -63,7 +73,11 @@ export async function retryWithBackoff<T>(
     try {
       return await fn();
     } catch (error) {
-      if (attempt >= options.maxRetries || !options.isRetryable(error)) {
+      if (
+        options.signal?.aborted ||
+        attempt >= options.maxRetries ||
+        !options.isRetryable(error)
+      ) {
         throw error;
       }
       const requestedMs = options.retryAfterMs?.(error) ?? 0;
@@ -75,7 +89,10 @@ export async function retryWithBackoff<T>(
       options.onRetry?.(attempt, error);
       const exponential = baseDelayMs * 2 ** (attempt - 1);
       const jitter = Math.random() * baseDelayMs;
-      await sleep(Math.max(exponential + jitter, requestedMs));
+      await sleep(Math.max(exponential + jitter, requestedMs), options.signal);
+      if (options.signal?.aborted) {
+        throw error;
+      }
     }
   }
 }

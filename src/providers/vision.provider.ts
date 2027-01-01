@@ -26,6 +26,8 @@ export interface VisionImage {
 export interface VisionExtractionRequest {
   readonly systemPrompt: string;
   readonly image: VisionImage;
+  /** Aborts the call when the extraction it belongs to runs out of time. */
+  readonly signal?: AbortSignal;
 }
 
 export interface VisionExtractionResult {

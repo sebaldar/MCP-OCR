@@ -140,7 +140,8 @@ describe('retryWithBackoff with a requested wait', () => {
   it('waits as long as requested when that exceeds the backoff', async () => {
     const { result, sleep } = run([5000]);
     await expect(result).resolves.toBe('ok');
-    expect(sleep).toHaveBeenCalledWith(5000);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0]![0]).toBe(5000);
   });
 
   it('never waits less than the backoff', async () => {
@@ -185,5 +186,26 @@ describe('parseRetryAfter', () => {
     expect(inTenSeconds).toBeGreaterThan(8000);
     expect(inTenSeconds).toBeLessThanOrEqual(10_000);
     expect(parseRetryAfter('Wed, 21 Oct 2015 07:28:00 GMT')).toBe(0);
+  });
+});
+
+describe('retryWithBackoff with an abort signal', () => {
+  it('ends a pending wait at once and makes no further attempt', async () => {
+    const controller = new AbortController();
+    const error = new Error('transient');
+    const fn = vi.fn<() => Promise<string>>().mockRejectedValue(error);
+    const startedAt = Date.now();
+    setTimeout(() => controller.abort(), 20);
+
+    await expect(
+      retryWithBackoff(fn, {
+        maxRetries: 3,
+        baseDelayMs: 10_000,
+        isRetryable: () => true,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(error);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(Date.now() - startedAt).toBeLessThan(2000);
   });
 });

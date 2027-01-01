@@ -171,6 +171,29 @@ describe('mcp-ocr-anagrafica HTTP + MCP integration', () => {
     });
   });
 
+  it('returns a stable extraction_timeout error when processing takes too long', async () => {
+    activeServer = await startServer(
+      { extract: () => new Promise(() => undefined) },
+      { EXTRACTION_TIMEOUT_MS: 100 },
+    );
+    activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);
+
+    const result = (await activeClient.callTool({
+      name: 'extract_demographics',
+      arguments: {
+        document: {
+          type: 'base64',
+          data: readFileSync(join(FIXTURES_DIR, 'sample.png')).toString('base64'),
+          mimeType: 'image/png',
+        },
+      },
+    })) as CallToolResult;
+
+    expect(result.isError).toBe(true);
+    const [content] = result.content;
+    expect(content?.type === 'text' ? content.text : '').toContain('"code":"extraction_timeout"');
+  });
+
   it('lists extract_demographics as an available tool once authenticated', async () => {
     activeServer = await startServer(stubVisionProvider('{}'));
     activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);

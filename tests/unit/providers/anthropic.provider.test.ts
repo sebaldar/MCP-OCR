@@ -184,3 +184,22 @@ describe('AnthropicVisionProvider Retry-After', () => {
     });
   });
 });
+
+describe('AnthropicVisionProvider abort', () => {
+  it('interrupts the HTTP call in progress', async () => {
+    const controller = new AbortController();
+    const client = new Anthropic({
+      apiKey: 'test-key',
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          controller.abort();
+        }),
+    });
+    const provider = new AnthropicVisionProvider(client, 'claude-vision', 30000, MAX_TOKENS);
+
+    await expect(
+      provider.extract({ systemPrompt: 'x', image: IMAGE, signal: controller.signal }),
+    ).rejects.toBeInstanceOf(VisionProviderError);
+  });
+});

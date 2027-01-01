@@ -40,11 +40,11 @@ export interface Base64DocumentLoader {
 }
 
 export interface UrlDocumentLoader {
-  load(input: UrlDocument): Promise<LoadedDocument>;
+  load(input: UrlDocument, signal?: AbortSignal): Promise<LoadedDocument>;
 }
 
 export interface DocumentLoader {
-  load(input: DocumentInput): Promise<LoadedDocument>;
+  load(input: DocumentInput, signal?: AbortSignal): Promise<LoadedDocument>;
 }
 
 export class CompositeDocumentLoader implements DocumentLoader {
@@ -53,10 +53,10 @@ export class CompositeDocumentLoader implements DocumentLoader {
     private readonly urlLoader: UrlDocumentLoader,
   ) {}
 
-  async load(input: DocumentInput): Promise<LoadedDocument> {
+  async load(input: DocumentInput, signal?: AbortSignal): Promise<LoadedDocument> {
     if (input.type === 'base64') {
       return this.base64Loader.load(input);
     }
-    return this.urlLoader.load(input);
+    return this.urlLoader.load(input, signal);
   }
 }

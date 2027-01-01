@@ -185,3 +185,19 @@ describe('IonosOcrProvider Retry-After', () => {
     await expect(provider().extract(request)).rejects.toMatchObject({ retryAfterMs: 7000 });
   });
 });
+
+describe('IonosOcrProvider abort', () => {
+  it('interrupts the HTTP call in progress', async () => {
+    const controller = new AbortController();
+    mockFetch(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          controller.abort();
+        }),
+    );
+    await expect(
+      provider().extract({ ...request, signal: controller.signal }),
+    ).rejects.toBeInstanceOf(VisionProviderError);
+  });
+});

@@ -92,7 +92,7 @@ export class VisionExtractionStrategy implements ExtractionStrategy {
     loaded: readonly LoadedDocument[],
     context: ExtractionStrategyContext<T>,
   ): Promise<T[]> {
-    const images = await this.buildImages(loaded);
+    const images = await this.buildImages(loaded, context.signal);
     const pageResults: T[] = [];
     for (const image of images) {
       // Pages are processed sequentially on purpose, to bound concurrent
@@ -108,14 +108,22 @@ export class VisionExtractionStrategy implements ExtractionStrategy {
   // flattened into a single ordered sequence. This is how a PDF's pages
   // and a multi-part submission (e.g. fronte/retro) end up going through
   // the exact same per-page extraction + merge pipeline below.
-  private async buildImages(loaded: readonly LoadedDocument[]): Promise<VisionImage[]> {
-    const imagesByPart = await Promise.all(loaded.map((part) => this.buildImagesForPart(part)));
+  private async buildImages(
+    loaded: readonly LoadedDocument[],
+    signal?: AbortSignal,
+  ): Promise<VisionImage[]> {
+    const imagesByPart = await Promise.all(
+      loaded.map((part) => this.buildImagesForPart(part, signal)),
+    );
     return imagesByPart.flat();
   }
 
-  private async buildImagesForPart(part: LoadedDocument): Promise<VisionImage[]> {
+  private async buildImagesForPart(
+    part: LoadedDocument,
+    signal?: AbortSignal,
+  ): Promise<VisionImage[]> {
     if (part.mimeType === 'application/pdf') {
-      return this.pdfRenderer.render(part.data);
+      return this.pdfRenderer.render(part.data, signal);
     }
     return [{ data: part.data, mimeType: assertVisionImageMimeType(part.mimeType) }];
   }
@@ -125,9 +133,15 @@ export class VisionExtractionStrategy implements ExtractionStrategy {
     context: ExtractionStrategyContext<T>,
   ): Promise<T> {
     const { rawText } = await retryWithBackoff(
-      () => this.visionProvider.extract({ systemPrompt: context.systemPrompt, image }),
+      () =>
+        this.visionProvider.extract({
+          systemPrompt: context.systemPrompt,
+          image,
+          signal: context.signal,
+        }),
       {
         maxRetries: this.maxRetries,
+        signal: context.signal,
         isRetryable: isRetryableVisionError,
         retryAfterMs: (error) =>
           error instanceof VisionProviderError ? error.retryAfterMs : undefined,

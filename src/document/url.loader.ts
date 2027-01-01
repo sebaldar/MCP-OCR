@@ -93,6 +93,7 @@ async function resolveAndVet(hostname: string): Promise<{ address: string; famil
 interface FetchOptions {
   readonly timeoutMs: number;
   readonly maxBytes: number;
+  readonly signal?: AbortSignal;
 }
 
 function fetchWithProtections(
@@ -128,7 +129,9 @@ function fetchWithProtections(
             path: `${parsed.pathname}${parsed.search}`,
             method: 'GET',
             servername: parsed.hostname,
-            signal: controller.signal,
+            signal: options.signal
+              ? AbortSignal.any([controller.signal, options.signal])
+              : controller.signal,
             // Pin the connection to the address we already vetted above,
             // instead of letting Node re-resolve DNS at connect time
             // (which would reopen a DNS-rebinding SSRF window). Since
@@ -237,10 +240,11 @@ export class UrlLoader implements UrlDocumentLoader {
     private readonly downloadTimeoutMs: number,
   ) {}
 
-  async load(input: UrlDocument): Promise<LoadedDocument> {
+  async load(input: UrlDocument, signal?: AbortSignal): Promise<LoadedDocument> {
     const data = await fetchWithProtections(input.url, {
       timeoutMs: this.downloadTimeoutMs,
       maxBytes: this.maxFileSizeBytes,
+      signal,
     });
 
     if (data.length === 0) {

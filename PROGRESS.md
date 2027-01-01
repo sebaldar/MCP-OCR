@@ -24,13 +24,14 @@ rilevante. Il dettaglio delle modifiche è in `git log`.
 - [x] Retry Anthropic non più moltiplicati (`a38c9a5`, **non ancora in
       produzione**)
 - [x] Rispetto di `Retry-After` (**non ancora in produzione**)
+- [x] Timeout complessivo dell'estrazione, PDF compresi (**non ancora in
+      produzione**)
 - [x] Makefile, `ARCHITECTURE.md`, `PROGRESS.md`, `AGENTS.md`
 
 ## Da fare
 
 In ordine di priorità:
 
-- [ ] Timeout complessivo per richiesta, che copra anche il rendering PDF
 - [ ] Prova reale di `extract_invoice` da un client MCP: fattura fittizia di
       più pagine, passata tramite URL
 - [ ] Unione del branch a `master`

@@ -80,6 +80,15 @@ chiamate per pagina. Si ritentano timeout, 429, errori 5xx e connessioni
 interrotte. L'attesa chiesta dal provider viene rispettata fino a 20 secondi
 totali per pagina; oltre, l'errore torna subito al client.
 
+### Timeout
+
+`REQUEST_TIMEOUT_MS` limita una singola chiamata, `EXTRACTION_TIMEOUT_MS`
+l'intera estrazione. Alla scadenza `ExtractionService` risponde subito con
+`extraction_timeout` e annulla un `AbortSignal` passato a ogni passo: download,
+processi poppler, chiamate al provider e attese tra i retry. Un nuovo passo
+lento deve accettare quel segnale. Il limite sta sotto i 70 secondi di nginx,
+così il client riceve un errore chiaro e non si pagano chiamate inutili.
+
 ### Provider per richiesta
 
 Un provider è disponibile se nell'ambiente ci sono tutte le sue credenziali.
@@ -103,8 +112,10 @@ si può togliere quando si aggiorna l'immagine base.
 
 ## Limiti noti
 
-- Nessun timeout complessivo per richiesta, né sul rendering dei PDF: un
-  documento lungo può superare i 70 secondi di nginx.
+- Un documento che richiede più di `EXTRACTION_TIMEOUT_MS` fallisce per
+  intero: le pagine già lette non vengono restituite.
+- Se il client si disconnette, l'estrazione prosegue fino alla fine o alla
+  scadenza.
 - `numero_linea` riparte da 1 a ogni pagina con `ionos`: non è una chiave.
 - La firma dei `.p7m` non viene verificata, per scelta.
 - I dettagli di `pdfinfo` e `pdftoppm` compaiono nel messaggio d'errore di un

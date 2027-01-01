@@ -4,6 +4,7 @@ import type { LoadedDocument } from '../document/loader';
 import type { ExtractionOutputBase } from '../schemas/base.schema';
 
 export type ExtractionErrorCode =
+  | 'extraction_timeout'
   | 'invalid_json'
   | 'missing_ocr_text_parser'
   | 'provider_not_configured'
@@ -46,6 +47,8 @@ export interface ExtractionStrategyContext<T extends ExtractionOutputBase> {
    */
   readonly parseOcrText?: (rawText: string) => unknown;
   readonly onRetry: (count: number) => void;
+  /** Aborted when the whole extraction runs out of time. */
+  readonly signal?: AbortSignal;
 }
 
 /**

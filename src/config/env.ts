@@ -109,7 +109,15 @@ const baseEnvSchema = z.object({
    */
   VISION_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(16384),
 
+  /** Limit for a single provider call or document download. */
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  /**
+   * Limit for a whole extraction: download, PDF rendering, and every page
+   * with its retries. Keep it below the reverse proxy's read timeout (70s in
+   * the README), so the client gets a clear error instead of a 504 while the
+   * server keeps paying for provider calls nobody is waiting for.
+   */
+  EXTRACTION_TIMEOUT_MS: z.coerce.number().int().positive().default(65000),
   MAX_RETRIES: z.coerce.number().int().min(0).default(3),
 
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),

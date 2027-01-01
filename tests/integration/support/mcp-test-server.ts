@@ -34,6 +34,7 @@ export function testEnv(overrides: Partial<Env> = {}): Env {
     MAX_DOCUMENT_PARTS: 4,
     VISION_MAX_OUTPUT_TOKENS: 16384,
     REQUEST_TIMEOUT_MS: 5000,
+    EXTRACTION_TIMEOUT_MS: 10000,
     MAX_RETRIES: 0,
     LOG_LEVEL: 'error',
     ...overrides,

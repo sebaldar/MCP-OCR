@@ -117,6 +117,7 @@ export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
     parserStrategy,
     new MergeService(),
     env.MAX_DOCUMENT_PARTS,
+    env.EXTRACTION_TIMEOUT_MS,
     logger,
   );
 

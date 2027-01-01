@@ -49,6 +49,7 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
       MAX_DOCUMENT_PARTS: 4,
       VISION_MAX_OUTPUT_TOKENS: 16384,
       REQUEST_TIMEOUT_MS: 60000,
+      EXTRACTION_TIMEOUT_MS: 65000,
       MAX_RETRIES: 3,
       LOG_LEVEL: 'info',
     };

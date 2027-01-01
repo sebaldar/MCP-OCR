@@ -349,7 +349,8 @@ Copiare `.env.example` in `.env` e valorizzare:
 | `PDF_RENDER_DPI`          | Risoluzione di rendering PDF (`pdftoppm`)                     | `150`            |
 | `MAX_DOCUMENT_PARTS`      | Numero massimo di parti immagine per richiesta (fronte/retro) | `4`              |
 | `VISION_MAX_OUTPUT_TOKENS` | Budget di token in uscita per chiamata al provider            | `16384`          |
-| `REQUEST_TIMEOUT_MS`      | Timeout richiesta HTTP/provider                               | `60000`          |
+| `REQUEST_TIMEOUT_MS`      | Timeout di una singola chiamata al provider o download        | `60000`          |
+| `EXTRACTION_TIMEOUT_MS`   | Timeout dell'intera estrazione; tenerlo sotto quello di nginx | `65000`          |
 | `MAX_RETRIES`             | Retry massimi dopo la prima chiamata (backoff + jitter)       | `3`              |
 | `LOG_LEVEL`               | Livello di log Pino (`debug`/`info`/`warn`/`error`)           | `info`           |
 
@@ -434,7 +435,10 @@ confine HTTP è un requisito primario.
   con `MAX_FILE_SIZE_MB × MAX_DOCUMENT_PARTS` più l'overhead base64 (una
   richiesta può contenere fino a `MAX_DOCUMENT_PARTS` parti immagine, es.
   fronte/retro, ciascuna fino a `MAX_FILE_SIZE_MB`).
-- **Timeout** di richiesta a livello HTTP.
+- **Timeout** di richiesta a livello HTTP e sull'intera estrazione
+  (`EXTRACTION_TIMEOUT_MS`): alla scadenza il client riceve
+  `extraction_timeout` e vengono interrotti download, processi poppler e
+  chiamate al provider.
 - **Header di sicurezza** standard (helmet).
 - **Nessuna informazione interna** (stack trace, path, versioni) negli
   errori restituiti al client.
@@ -564,7 +568,7 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Allineati a REQUEST_TIMEOUT_MS (60s di default)
+        # Sopra EXTRACTION_TIMEOUT_MS (65s di default)
         proxy_connect_timeout 10s;
         proxy_send_timeout    70s;
         proxy_read_timeout    70s;

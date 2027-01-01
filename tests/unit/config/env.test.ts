@@ -24,6 +24,7 @@ function env(overrides: Partial<Env> = {}): Env {
     MAX_DOCUMENT_PARTS: 4,
     VISION_MAX_OUTPUT_TOKENS: 16384,
     REQUEST_TIMEOUT_MS: 60000,
+    EXTRACTION_TIMEOUT_MS: 65000,
     MAX_RETRIES: 3,
     LOG_LEVEL: 'error',
     ...overrides,

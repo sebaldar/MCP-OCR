@@ -100,6 +100,7 @@ export class IonosOcrProvider implements VisionProvider {
   ) {}
 
   async extract(request: VisionExtractionRequest): Promise<VisionExtractionResult> {
+    const timeout = AbortSignal.timeout(this.requestTimeoutMs);
     const dataUri = `data:${request.image.mimeType};base64,${request.image.data.toString('base64')}`;
 
     let response: Response;
@@ -125,7 +126,7 @@ export class IonosOcrProvider implements VisionProvider {
             },
           ],
         }),
-        signal: AbortSignal.timeout(this.requestTimeoutMs),
+        signal: request.signal ? AbortSignal.any([timeout, request.signal]) : timeout,
       });
     } catch (error) {
       throw mapTransportError(error);
