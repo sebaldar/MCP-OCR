@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { parseInvoiceText } from '../../document/text.parser';
+import { dropComputedRiepiloghi, parseInvoiceText } from '../../document/text.parser';
 import { parseInvoiceXml } from '../../document/xml.parser';
 import {
   invoiceOutputSchema,
@@ -99,6 +99,7 @@ export function registerInvoiceTool(server: McpServer, extractionService: Extrac
     extractionService,
     identifyingFields: IDENTIFYING_FIELDS,
     postProcess: applyInvoicePostProcessing,
+    reconcilePages: dropComputedRiepiloghi,
     parseStructuredDocument: parseInvoiceXml,
     parseOcrText: parseInvoiceText,
   });

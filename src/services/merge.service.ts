@@ -37,6 +37,85 @@ function setPath(target: PlainRecord, path: string, value: unknown): void {
   cursor[keys[keys.length - 1]!] = value;
 }
 
+/** Top-level fields holding a list on at least one page (e.g. invoice line items). */
+function findListFields(pages: readonly ExtractionOutputBase[]): Set<string> {
+  const fields = new Set<string>();
+  for (const page of pages) {
+    for (const [key, value] of Object.entries(page)) {
+      if (key !== 'warnings' && Array.isArray(value)) {
+        fields.add(key);
+      }
+    }
+  }
+  return fields;
+}
+
+interface PageLists {
+  readonly lists: Record<string, unknown[]>;
+  readonly confidenceFields: Record<string, number>;
+  readonly warnings: string[];
+}
+
+/**
+ * Appends every page's list items in page order. An item's index on its
+ * page is not its index in the merged list, so the indices embedded in
+ * `confidence_fields` ("righe.0.ean") and in warnings are shifted too.
+ */
+function concatenateLists(
+  pages: readonly ExtractionOutputBase[],
+  listFields: ReadonlySet<string>,
+): PageLists {
+  const lists: Record<string, unknown[]> = {};
+  for (const field of listFields) {
+    lists[field] = [];
+  }
+  const confidenceFields: Record<string, number> = {};
+  const warnings: string[] = [];
+
+  for (const page of pages) {
+    const offsets = new Map<string, number>();
+    const lengths = new Map<string, number>();
+    for (const field of listFields) {
+      const items = getPath(page, field);
+      const target = lists[field]!;
+      offsets.set(field, target.length);
+      lengths.set(field, Array.isArray(items) ? items.length : 0);
+      if (Array.isArray(items)) {
+        target.push(...(structuredClone(items) as unknown[]));
+      }
+    }
+
+    for (const [path, confidence] of Object.entries(page.confidence_fields)) {
+      const [field, index, ...rest] = path.split('.');
+      if (!listFields.has(field!) || !isSafePath(path)) {
+        continue;
+      }
+      if (index === undefined) {
+        // A single confidence for the whole list: keep the most cautious.
+        confidenceFields[path] = Math.min(confidenceFields[path] ?? 1, confidence);
+        continue;
+      }
+      // An index the page has no item for would otherwise be attributed to
+      // an item of the next page.
+      if (/^\d+$/.test(index) && Number(index) < lengths.get(field!)!) {
+        const shifted = String(Number(index) + offsets.get(field!)!);
+        confidenceFields[[field, shifted, ...rest].join('.')] = confidence;
+      }
+    }
+
+    for (const warning of page.warnings) {
+      warnings.push(
+        warning.replace(/^(\w+)\.(\d+)\b/, (match, field: string, index: string) => {
+          const offset = offsets.get(field);
+          return offset === undefined ? match : `${field}.${String(Number(index) + offset)}`;
+        }),
+      );
+    }
+  }
+
+  return { lists, confidenceFields, warnings };
+}
+
 interface FieldWinner {
   readonly value: unknown;
   readonly confidence: number;
@@ -45,7 +124,9 @@ interface FieldWinner {
 /**
  * Merges the per-page extraction results of a multi-page document into a
  * single result, field by field, per the strategy in docs/SPEC.md
- * ("Strategia di merge multipagina"). Generic over any schema shaped like
+ * ("Strategia di merge multipagina"). List fields are the exception: each
+ * page holds different items, so they are appended in page order instead
+ * of competing by position. Generic over any schema shaped like
  * ExtractionOutputBase, so it stays reusable for future extract_*
  * specializations: callers opt into the "conflicting identifying field"
  * warning by passing the field names that matter for their schema (for
@@ -65,13 +146,16 @@ export class MergeService {
     }
 
     const merged = structuredClone(pageResults[0]) as unknown as PlainRecord;
-    const mergedConfidenceFields: Record<string, number> = {};
-    const warnings = new Set<string>(pageResults.flatMap((page) => page.warnings));
+    const listFields = findListFields(pageResults);
+    const appended = concatenateLists(pageResults, listFields);
+    Object.assign(merged, appended.lists);
+    const mergedConfidenceFields = appended.confidenceFields;
+    const warnings = new Set<string>(appended.warnings);
 
     const allFields = new Set<string>();
     for (const page of pageResults) {
       for (const field of Object.keys(page.confidence_fields)) {
-        if (isSafePath(field)) {
+        if (isSafePath(field) && !listFields.has(field.split('.')[0]!)) {
           allFields.add(field);
         }
       }

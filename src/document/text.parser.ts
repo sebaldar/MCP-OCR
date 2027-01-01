@@ -297,7 +297,7 @@ function parseRighe(tables: readonly MarkdownTable[]): RigaFattura[] {
 function parseRiepiloghi(
   tables: readonly MarkdownTable[],
   righe: readonly RigaFattura[],
-): RiepilogoIva[] {
+): { readonly riepiloghi: RiepilogoIva[]; readonly derived: boolean } {
   for (const table of tables) {
     const mapping = classifyColumns(table.headers);
     const hasImponibile = table.headers.some((header) => /imponibile/i.test(header));
@@ -306,7 +306,7 @@ function parseRiepiloghi(
     }
     const imponibileIndex = table.headers.findIndex((header) => /imponibile/i.test(header));
     const impostaIndex = table.headers.findIndex((header) => /imposta/i.test(header));
-    return table.rows
+    const riepiloghi = table.rows
       .map((row) => ({
         aliquota_iva: parseItalianNumber(cell(row, mapping, 'aliquota_iva')),
         natura_iva: cell(row, mapping, 'natura_iva'),
@@ -314,6 +314,7 @@ function parseRiepiloghi(
         imposta: impostaIndex === -1 ? null : parseItalianNumber(nonEmpty(row[impostaIndex])),
       }))
       .filter((riepilogo) => riepilogo.imponibile !== null);
+    return { riepiloghi, derived: false };
   }
 
   // No summary table: derive one bracket per distinct VAT rate found on the
@@ -325,15 +326,53 @@ function parseRiepiloghi(
     }
     brackets.set(riga.aliquota_iva, (brackets.get(riga.aliquota_iva) ?? 0) + riga.prezzo_totale);
   }
-  return [...brackets.entries()].map(([aliquota_iva, imponibile]) => ({
+  const riepiloghi = [...brackets.entries()].map(([aliquota_iva, imponibile]) => ({
     aliquota_iva,
     natura_iva: null,
     imponibile: Number(imponibile.toFixed(2)),
     imposta: Number(((imponibile * aliquota_iva) / 100).toFixed(2)),
   }));
+  return { riepiloghi, derived: riepiloghi.length > 0 };
 }
 
 // --- public entry points -------------------------------------------------
+
+/**
+ * Tells the operator that the VAT summary is not printed on the page, and
+ * marks the page for dropComputedRiepiloghi below.
+ */
+export const COMPUTED_RIEPILOGHI_WARNING =
+  'riepiloghi_iva was computed from the line items: no VAT summary table was found on this page';
+
+/**
+ * A multi-page invoice usually prints its VAT summary on one page only. The
+ * summaries computed for the other pages cover line items the printed one
+ * already includes, so appending both would count those amounts twice: when
+ * any page has a printed summary, the computed ones are dropped. When none
+ * does, every computed summary is kept, each covering its own page.
+ */
+export function dropComputedRiepiloghi(pages: readonly InvoiceOutput[]): InvoiceOutput[] {
+  const isComputed = (page: InvoiceOutput): boolean =>
+    page.warnings.includes(COMPUTED_RIEPILOGHI_WARNING);
+
+  if (!pages.some((page) => page.riepiloghi_iva.length > 0 && !isComputed(page))) {
+    return [...pages];
+  }
+  return pages.map((page) =>
+    isComputed(page)
+      ? {
+          ...page,
+          riepiloghi_iva: [],
+          confidence_fields: Object.fromEntries(
+            Object.entries(page.confidence_fields).filter(
+              ([path]) => path.split('.')[0] !== 'riepiloghi_iva',
+            ),
+          ),
+          warnings: page.warnings.filter((warning) => warning !== COMPUTED_RIEPILOGHI_WARNING),
+        }
+      : page,
+  );
+}
 
 export function parseDemographicsText(rawText: string): DemographicsOutput {
   const text = sanitizeText(rawText);
@@ -363,7 +402,10 @@ export function parseInvoiceText(rawText: string): InvoiceOutput {
   if (righe.length === 0) {
     warnings.push('no line items could be recovered from the OCR text');
   }
-  const riepiloghi_iva = parseRiepiloghi(tables, righe);
+  const { riepiloghi: riepiloghi_iva, derived } = parseRiepiloghi(tables, righe);
+  if (derived) {
+    warnings.push(COMPUTED_RIEPILOGHI_WARNING);
+  }
 
   const data = {
     tipo_documento: findTipoDocumento(flat),

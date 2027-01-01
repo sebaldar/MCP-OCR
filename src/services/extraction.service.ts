@@ -37,6 +37,12 @@ export interface ExtractionOptions<T> {
    */
   readonly postProcess?: (result: T) => T;
   /**
+   * Optional per-schema hook applied to all the pages together, after
+   * `postProcess` and right before merging, for rules that need to compare
+   * pages with each other. Must return at least one page.
+   */
+  readonly reconcilePages?: (pages: readonly T[]) => T[];
+  /**
    * Tool-supplied deterministic mapper used only when the loaded document
    * turns out to be XML or a .p7m envelope (see ParserExtractionStrategy).
    * Tools that never intend to accept that input simply omit it: the mime
@@ -147,7 +153,10 @@ export class ExtractionService {
       const processedResults = pageResults.map((page) =>
         options.postProcess ? options.postProcess(page) : page,
       );
-      const result = this.mergeService.merge(processedResults, options.identifyingFields ?? []);
+      const reconciledResults = options.reconcilePages
+        ? options.reconcilePages(processedResults)
+        : processedResults;
+      const result = this.mergeService.merge(reconciledResults, options.identifyingFields ?? []);
 
       this.logger.info({
         requestId,

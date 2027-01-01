@@ -131,8 +131,14 @@ function fetchWithProtections(
             signal: controller.signal,
             // Pin the connection to the address we already vetted above,
             // instead of letting Node re-resolve DNS at connect time
-            // (which would reopen a DNS-rebinding SSRF window).
-            lookup: (_hostname, _lookupOptions, callback) => {
+            // (which would reopen a DNS-rebinding SSRF window). Since
+            // Node 20 (autoSelectFamily) net.connect asks for `all: true`
+            // and then requires an array of addresses.
+            lookup: (_hostname, lookupOptions, callback) => {
+              if (lookupOptions.all) {
+                callback(null, [{ address, family }]);
+                return;
+              }
               callback(null, address, family);
             },
           },

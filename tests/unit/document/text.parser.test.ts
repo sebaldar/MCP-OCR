@@ -281,3 +281,25 @@ describe('parseDemographicsText', () => {
     expect(parseDemographicsText('Ordine 12345678901').partita_iva).toBeNull();
   });
 });
+
+describe('parseInvoiceText VAT summary origin', () => {
+  const LINES =
+    '<table><tr><th>Descrizione</th><th>Importo</th><th>IVA</th></tr>' +
+    '<tr><td>Vite</td><td>10,00</td><td>22</td></tr></table>';
+  const SUMMARY =
+    '<table><tr><th>Aliquota</th><th>Imponibile</th><th>Imposta</th></tr>' +
+    '<tr><td>22</td><td>10,00</td><td>2,20</td></tr></table>';
+  const DERIVED = expect.stringContaining('riepiloghi_iva was computed') as unknown;
+
+  it('warns when the summary is computed from the line items', () => {
+    const result = parseInvoiceText(LINES);
+    expect(result.riepiloghi_iva).toHaveLength(1);
+    expect(result.warnings).toContainEqual(DERIVED);
+  });
+
+  it('does not warn when the summary is printed on the page', () => {
+    const result = parseInvoiceText(`${LINES}\n${SUMMARY}`);
+    expect(result.riepiloghi_iva).toHaveLength(1);
+    expect(result.warnings).not.toContainEqual(DERIVED);
+  });
+});

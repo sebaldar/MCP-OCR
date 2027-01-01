@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import forge from 'node-forge';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { COMPUTED_RIEPILOGHI_WARNING } from '../../src/document/text.parser';
 import type {
   VisionExtractionRequest,
   VisionExtractionResult,
@@ -197,6 +198,55 @@ describe('extract_invoice HTTP + MCP integration', () => {
     expect(result.isError).not.toBe(true);
     expect(calls()).toBe(1);
     expect(result.structuredContent).toMatchObject({ numero: 'IMG-1', cessionario: { nome: 'Mario' } });
+  });
+
+  describe('multi-page invoice through a transcription-only provider', () => {
+    const lines = (description: string, amount: string): string =>
+      '<table><tr><th>Descrizione</th><th>Importo</th><th>IVA</th></tr>' +
+      `<tr><td>${description}</td><td>${amount}</td><td>22</td></tr></table>`;
+    const PRINTED_SUMMARY =
+      '<table><tr><th>Aliquota</th><th>Imponibile</th><th>Imposta</th></tr>' +
+      '<tr><td>22</td><td>30,00</td><td>6,60</td></tr></table>';
+
+    async function extractPages(transcriptions: readonly string[]): Promise<InvoiceOutput> {
+      let call = 0;
+      activeServer = await startServer({
+        outputFormat: 'text',
+        extract: () => Promise.resolve({ rawText: transcriptions[call++]! }),
+      });
+      activeClient = await connectClient(activeServer.baseUrl, AUTH_TOKEN);
+      const data = readFileSync(join(FIXTURES_DIR, 'sample.png')).toString('base64');
+      const result = await activeClient.callTool({
+        name: 'extract_invoice',
+        arguments: {
+          document: transcriptions.map(() => ({ type: 'base64', data, mimeType: 'image/png' })),
+        },
+      });
+      expect(result.isError).not.toBe(true);
+      return result.structuredContent as InvoiceOutput;
+    }
+
+    it.each([
+      ['last', [lines('Vite', '10,00'), lines('Dado', '20,00') + PRINTED_SUMMARY]],
+      ['first', [lines('Vite', '10,00') + PRINTED_SUMMARY, lines('Dado', '20,00')]],
+    ])('keeps every line and only the summary printed on the %s page', async (_label, pages) => {
+      const content = await extractPages(pages);
+
+      expect(content.righe.map((riga) => riga.descrizione)).toEqual(['Vite', 'Dado']);
+      expect(content.riepiloghi_iva).toEqual([
+        { aliquota_iva: 22, natura_iva: null, imponibile: 30, imposta: 6.6 },
+      ]);
+      expect(content.confidence_fields).toHaveProperty(['riepiloghi_iva.0.imponibile']);
+      expect(content.confidence_fields).not.toHaveProperty(['riepiloghi_iva.1.imponibile']);
+      expect(content.warnings).not.toContain(COMPUTED_RIEPILOGHI_WARNING);
+    });
+
+    it('keeps the computed summaries, with a warning, when no page prints one', async () => {
+      const content = await extractPages([lines('Vite', '10,00'), lines('Dado', '20,00')]);
+
+      expect(content.riepiloghi_iva.map((riepilogo) => riepilogo.imponibile)).toEqual([10, 20]);
+      expect(content.warnings).toContain(COMPUTED_RIEPILOGHI_WARNING);
+    });
   });
 
   it('rejects XML input to extract_demographics, which never opted into structured-document parsing', async () => {

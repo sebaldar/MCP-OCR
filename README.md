@@ -644,7 +644,15 @@ unificate con le stesse regole di seguito:
    `cedente.partita_iva`, `cessionario.partita_iva`.
 3. La `confidence` complessiva del risultato riflette il merge e non è mai
    superiore alla confidence del valore scelto per ciascun campo.
-4. Il superamento di `MAX_PDF_PAGES` (per un PDF) o di `MAX_DOCUMENT_PARTS`
+4. Le liste (`righe` e `riepiloghi_iva` di `extract_invoice`) non competono
+   per posizione: gli elementi di ogni pagina vengono **accodati** in ordine
+   di pagina, senza deduplica. Gli indici in `confidence_fields` e nei
+   `warnings` (es. `righe.3.ean`) si riferiscono alla lista unificata. Con
+   `ionos`, una pagina senza tabella IVA produce riepiloghi calcolati dalle
+   sue righe, segnalati in `warnings`; se un'altra pagina riporta il
+   riepilogo stampato, quelli calcolati vengono scartati per non contare
+   due volte gli stessi importi.
+5. Il superamento di `MAX_PDF_PAGES` (per un PDF) o di `MAX_DOCUMENT_PARTS`
    (per un documento multi-parte) produce un errore esplicito, senza
    elaborazione parziale silenziosa.
 

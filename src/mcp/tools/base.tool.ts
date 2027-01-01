@@ -54,6 +54,8 @@ export interface ExtractionToolConfig<T extends ExtractionOutputBase> {
   readonly extractionService: ExtractionService;
   readonly identifyingFields?: readonly string[];
   readonly postProcess?: (result: T) => T;
+  /** Cross-page rule applied right before the merge (see ExtractionOptions). */
+  readonly reconcilePages?: (pages: readonly T[]) => T[];
   /**
    * Tool-supplied deterministic mapper for XML/.p7m input (see
    * ParserExtractionStrategy). Tools that never intend to accept that
@@ -134,6 +136,7 @@ export function registerExtractionTool<T extends ExtractionOutputBase>(
             provider,
             identifyingFields: config.identifyingFields,
             postProcess: config.postProcess,
+            reconcilePages: config.reconcilePages,
             parseStructuredDocument: config.parseStructuredDocument,
             parseOcrText: config.parseOcrText,
           },
