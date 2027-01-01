@@ -6,6 +6,7 @@ import type {
   VisionProvider,
 } from './vision.provider';
 import { VisionProviderError } from './vision.provider';
+import { parseRetryAfter } from '../utils/retry';
 
 const USER_INSTRUCTION =
   'Extract the data from the attached image following the system instructions exactly.';
@@ -30,6 +31,7 @@ function mapAnthropicError(error: unknown): VisionProviderError {
   if (error instanceof Anthropic.RateLimitError) {
     return new VisionProviderError('rate_limited', 'vision provider rate limit exceeded', {
       cause: error,
+      retryAfterMs: parseRetryAfter(error.headers?.['retry-after']),
     });
   }
   // The SDK does not expose a dedicated 503 class: any 5xx status,
@@ -37,6 +39,7 @@ function mapAnthropicError(error: unknown): VisionProviderError {
   if (error instanceof Anthropic.InternalServerError) {
     return new VisionProviderError('unavailable', 'vision provider is temporarily unavailable', {
       cause: error,
+      retryAfterMs: parseRetryAfter(error.headers?.['retry-after']),
     });
   }
   if (error instanceof Anthropic.APIError) {

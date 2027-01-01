@@ -4,6 +4,7 @@ import type {
   VisionProvider,
 } from './vision.provider';
 import { VisionProviderError } from './vision.provider';
+import { parseRetryAfter } from '../utils/retry';
 
 // LightOnOCR is a transcription model, not an instruction-following one: it
 // has no JSON mode and does not honour a task-specific system prompt. The
@@ -43,15 +44,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * orchestration in VisionExtractionStrategy stays identical across
  * providers.
  */
-function errorForStatus(status: number): VisionProviderError {
+function errorForStatus(status: number, retryAfterMs?: number): VisionProviderError {
   if (status === 408 || status === 504) {
     return new VisionProviderError('timeout', 'vision provider request timed out');
   }
   if (status === 429) {
-    return new VisionProviderError('rate_limited', 'vision provider rate limit exceeded');
+    return new VisionProviderError('rate_limited', 'vision provider rate limit exceeded', {
+      retryAfterMs,
+    });
   }
   if (status >= 500) {
-    return new VisionProviderError('unavailable', 'vision provider is temporarily unavailable');
+    return new VisionProviderError('unavailable', 'vision provider is temporarily unavailable', {
+      retryAfterMs,
+    });
   }
   return new VisionProviderError('invalid_request', 'vision provider rejected the request');
 }
@@ -127,7 +132,7 @@ export class IonosOcrProvider implements VisionProvider {
     }
 
     if (!response.ok) {
-      throw errorForStatus(response.status);
+      throw errorForStatus(response.status, parseRetryAfter(response.headers.get('retry-after')));
     }
 
     let payload: unknown;

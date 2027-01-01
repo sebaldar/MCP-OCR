@@ -129,6 +129,8 @@ export class VisionExtractionStrategy implements ExtractionStrategy {
       {
         maxRetries: this.maxRetries,
         isRetryable: isRetryableVisionError,
+        retryAfterMs: (error) =>
+          error instanceof VisionProviderError ? error.retryAfterMs : undefined,
         onRetry: () => {
           context.onRetry(1);
         },

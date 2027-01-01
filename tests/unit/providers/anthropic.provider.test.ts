@@ -170,3 +170,17 @@ describe('AnthropicVisionProvider', () => {
     expect(caught).toBeInstanceOf(VisionProviderError);
   });
 });
+
+describe('AnthropicVisionProvider Retry-After', () => {
+  it.each([429, 503])('exposes the wait requested with HTTP %i', async (status) => {
+    const client = new Anthropic({
+      apiKey: 'test-key',
+      fetch: () => Promise.resolve(new Response('{}', { status, headers: { 'Retry-After': '7' } })),
+    });
+    const provider = new AnthropicVisionProvider(client, 'claude-vision', 30000, MAX_TOKENS);
+
+    await expect(provider.extract({ systemPrompt: 'x', image: IMAGE })).rejects.toMatchObject({
+      retryAfterMs: 7000,
+    });
+  });
+});

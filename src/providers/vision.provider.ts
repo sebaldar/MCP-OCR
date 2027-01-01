@@ -54,11 +54,18 @@ export type VisionProviderErrorCode =
 
 export class VisionProviderError extends Error {
   readonly code: VisionProviderErrorCode;
+  /** Wait requested by the provider (`Retry-After`) before trying again. */
+  readonly retryAfterMs: number | undefined;
 
-  constructor(code: VisionProviderErrorCode, message: string, options?: { cause?: unknown }) {
+  constructor(
+    code: VisionProviderErrorCode,
+    message: string,
+    options?: { cause?: unknown; retryAfterMs?: number },
+  ) {
     super(message, options);
     this.name = 'VisionProviderError';
     this.code = code;
+    this.retryAfterMs = options?.retryAfterMs;
   }
 }
 

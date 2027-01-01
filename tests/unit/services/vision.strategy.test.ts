@@ -123,3 +123,31 @@ describe('VisionExtractionStrategy', () => {
     expect(visionProvider.extract).not.toHaveBeenCalled();
   });
 });
+
+describe('VisionExtractionStrategy Retry-After', () => {
+  it('does not call the provider again before the requested wait has elapsed', async () => {
+    vi.useFakeTimers();
+    try {
+      const visionProvider = fakeVisionProvider();
+      const page = { value: 'ok', confidence: 1, confidence_fields: {}, warnings: [] };
+      visionProvider.extract
+        .mockRejectedValueOnce(
+          new VisionProviderError('rate_limited', 'slow down', { retryAfterMs: 5000 }),
+        )
+        .mockResolvedValue({ rawText: JSON.stringify(page) });
+
+      const result = new VisionExtractionStrategy(fakePdfRenderer(), visionProvider, 3).extractPages(
+        [{ data: Buffer.from('image'), mimeType: 'image/png' }],
+        { systemPrompt: '', schema: testOutputSchema, onRetry: () => undefined },
+      );
+
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(visionProvider.extract.mock.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual([page]);
+      expect(visionProvider.extract.mock.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

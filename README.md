@@ -377,7 +377,9 @@ La scelta è **per richiesta**: `OCR_PROVIDER` fissa solo il default, e il
 client può chiedere l'altro backend con il parametro `provider` (per esempio
 `ionos` per il grosso dei documenti e `anthropic` per quelli che il parser
 di testo ha reso troppo incompleti). Il resto della pipeline — rendering
-PDF, retry, merge multipagina, post-processing, validazione Zod — è identico
+PDF, retry (incluso il rispetto di `Retry-After`, fino a 20 secondi totali
+per pagina: oltre, l'errore torna subito al client), merge multipagina,
+post-processing, validazione Zod — è identico
 nei due casi.
 
 `ionos` è la scelta di costo: LightOnOCR **trascrive** la pagina e non ha una

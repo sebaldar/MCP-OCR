@@ -176,3 +176,12 @@ describe('IonosOcrProvider', () => {
     });
   });
 });
+
+describe('IonosOcrProvider Retry-After', () => {
+  it.each([429, 503])('exposes the wait requested with HTTP %i', async (status) => {
+    mockFetch(() =>
+      Promise.resolve(new Response('{}', { status, headers: { 'Retry-After': '7' } })),
+    );
+    await expect(provider().extract(request)).rejects.toMatchObject({ retryAfterMs: 7000 });
+  });
+});
