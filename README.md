@@ -751,5 +751,9 @@ l'elenco. I principali sono `make check` (lint, typecheck e test), `make up`,
 `make down` e `make deploy` (controlli, copia dell'immagine attuale e avvio;
 `make rollback` torna alla copia).
 
+A ogni push e pull request la CI (`.github/workflows/ci.yml`) esegue
+`make check`, `make test-docker` e `make audit`, quest'ultimo solo
+informativo. Il deploy resta manuale.
+
 I test di integrazione con provider AI reale sono opt-in tramite
 `RUN_LIVE_TESTS=1` e non fanno parte del gate standard (`npm run test`).

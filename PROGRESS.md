@@ -26,6 +26,7 @@ rilevante. Il dettaglio delle modifiche è in `git log`.
 - [x] Rispetto di `Retry-After` (**non ancora in produzione**)
 - [x] Timeout complessivo dell'estrazione, PDF compresi (**non ancora in
       produzione**)
+- [x] CI su GitHub Actions
 - [x] Makefile, `ARCHITECTURE.md`, `PROGRESS.md`, `AGENTS.md`
 
 ## Da fare
