@@ -11,6 +11,10 @@ credito in un gestionale fiscale.
 > definiti in [`docs/SPEC.md`](docs/SPEC.md). Questo README ne è la
 > documentazione operativa; in caso di conflitto prevale la specifica.
 
+Altri documenti: [ARCHITECTURE.md](ARCHITECTURE.md) (decisioni e invarianti),
+[PROGRESS.md](PROGRESS.md) (stato dei lavori), [AGENTS.md](AGENTS.md)
+(istruzioni per gli agenti).
+
 ---
 
 ## Indice
@@ -737,6 +741,11 @@ npm run format      # Prettier (write)
 
 docker compose up -d --build   # avvio containerizzato
 ```
+
+Il `Makefile` raccoglie questi comandi e quelli di deployment: `make` mostra
+l'elenco. I principali sono `make check` (lint, typecheck e test), `make up`,
+`make down` e `make deploy` (controlli, copia dell'immagine attuale e avvio;
+`make rollback` torna alla copia).
 
 I test di integrazione con provider AI reale sono opt-in tramite
 `RUN_LIVE_TESTS=1` e non fanno parte del gate standard (`npm run test`).
