@@ -29,14 +29,13 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
     const apiKey = process.env.ANTHROPIC_API_KEY;
     const model = process.env.VISION_MODEL;
     if (!apiKey || !model) {
-      throw new Error(
-        'RUN_LIVE_TESTS=1 requires ANTHROPIC_API_KEY and VISION_MODEL to be set',
-      );
+      throw new Error('RUN_LIVE_TESTS=1 requires ANTHROPIC_API_KEY and VISION_MODEL to be set');
     }
 
-    const visionProvider = new AnthropicVisionProvider(new Anthropic({ apiKey }), model, 60000);
+    const visionProvider = new AnthropicVisionProvider(new Anthropic({ apiKey }), model, 60000, 16384);
 
     const env: Env = {
+      OCR_PROVIDER: 'anthropic',
       ANTHROPIC_API_KEY: apiKey,
       VISION_MODEL: model,
       MCP_AUTH_TOKEN: AUTH_TOKEN,
@@ -48,12 +47,14 @@ describe.skipIf(!LIVE)('extract_demographics against the real Anthropic API', ()
       MAX_PDF_PAGES: 10,
       PDF_RENDER_DPI: 150,
       MAX_DOCUMENT_PARTS: 4,
+      VISION_MAX_OUTPUT_TOKENS: 16384,
       REQUEST_TIMEOUT_MS: 60000,
+      EXTRACTION_TIMEOUT_MS: 65000,
       MAX_RETRIES: 3,
       LOG_LEVEL: 'info',
     };
 
-    const app = buildApp(env, { visionProvider });
+    const app = buildApp(env, { visionProviders: new Map([['anthropic', visionProvider]]) });
     httpServer = http.createServer(app);
     await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
     const address = httpServer.address() as AddressInfo;

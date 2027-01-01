@@ -2,17 +2,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { demographicsOutputSchema, type DemographicsOutput } from '../../schemas/demographics.schema';
+import { parseDemographicsText } from '../../document/text.parser';
+import {
+  demographicsOutputSchema,
+  type DemographicsOutput,
+} from '../../schemas/demographics.schema';
 import type { ExtractionService } from '../../services/extraction.service';
 import { applyAnagraficaPostProcessing } from './anagrafica.postprocess';
 import { registerExtractionTool } from './base.tool';
 
 // Loaded once at module scope: a missing/unreadable prompt file is a
 // startup-time configuration error, not a per-request one.
-const SYSTEM_PROMPT = readFileSync(
-  join(__dirname, '../../prompts/demographics.system.md'),
-  'utf8',
-);
+const SYSTEM_PROMPT = readFileSync(join(__dirname, '../../prompts/demographics.system.md'), 'utf8');
 
 const IDENTIFYING_FIELDS = ['partita_iva', 'codice_fiscale', 'ragione_sociale'] as const;
 
@@ -34,7 +35,10 @@ function applyDemographicsPostProcessing(result: DemographicsOutput): Demographi
  * or extract_receipt tool means writing a file shaped like this one, not
  * modifying the engine.
  */
-export function registerDemographicsTool(server: McpServer, extractionService: ExtractionService): void {
+export function registerDemographicsTool(
+  server: McpServer,
+  extractionService: ExtractionService,
+): void {
   registerExtractionTool(server, {
     name: 'extract_demographics',
     description:
@@ -45,5 +49,6 @@ export function registerDemographicsTool(server: McpServer, extractionService: E
     extractionService,
     identifyingFields: IDENTIFYING_FIELDS,
     postProcess: applyDemographicsPostProcessing,
+    parseOcrText: parseDemographicsText,
   });
 }

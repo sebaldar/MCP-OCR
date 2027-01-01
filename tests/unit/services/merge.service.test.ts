@@ -150,3 +150,79 @@ describe('MergeService.merge', () => {
     expect(merged.ragione_sociale).toBe('Acme');
   });
 });
+
+describe('MergeService.merge with list fields', () => {
+  interface ListPage {
+    readonly righe: readonly { readonly descrizione: string }[];
+    readonly confidence: number;
+    readonly confidence_fields: Record<string, number>;
+    readonly warnings: string[];
+  }
+
+  function listPage(
+    descriptions: readonly string[],
+    confidence: number,
+    warnings: string[] = [],
+  ): ListPage {
+    return {
+      righe: descriptions.map((descrizione) => ({ descrizione })),
+      confidence,
+      confidence_fields: Object.fromEntries(
+        descriptions.map((_, index) => [`righe.${String(index)}.descrizione`, confidence]),
+      ),
+      warnings,
+    };
+  }
+
+  const mergeService = new MergeService();
+
+  it.each([
+    ['higher', 0.95],
+    ['equal', 0.9],
+    ['lower', 0.8],
+  ])('appends items in page order when the second page has %s confidence', (_label, second) => {
+    const merged = mergeService.merge([listPage(['A', 'B'], 0.9), listPage(['C'], second)]);
+
+    expect(merged.righe.map((riga) => riga.descrizione)).toEqual(['A', 'B', 'C']);
+    expect(merged.confidence_fields).toEqual({
+      'righe.0.descrizione': 0.9,
+      'righe.1.descrizione': 0.9,
+      'righe.2.descrizione': second,
+    });
+    expect(merged.confidence).toBe(Math.min(0.9, second));
+  });
+
+  it('keeps items when another page has none, and does not mutate the input pages', () => {
+    const first = listPage(['A'], 0.9);
+    const merged = mergeService.merge([first, listPage([], 0.9), listPage(['B'], 0.9)]);
+
+    expect(merged.righe).toEqual([{ descrizione: 'A' }, { descrizione: 'B' }]);
+    expect(first.righe).toHaveLength(1);
+  });
+
+  it('shifts item indices in warnings so they point at the merged list', () => {
+    const merged = mergeService.merge([
+      listPage(['A', 'B'], 0.9, ['righe.0.ean "1" failed checksum validation']),
+      listPage(['C'], 0.9, ['righe.0.ean "1" failed checksum validation', 'cedente.x']),
+    ]);
+
+    expect(merged.warnings).toEqual([
+      'righe.0.ean "1" failed checksum validation',
+      'righe.2.ean "1" failed checksum validation',
+      'cedente.x',
+    ]);
+  });
+
+  it('drops a confidence entry for an item that does not exist on its page', () => {
+    const first = {
+      ...listPage(['A'], 0.9),
+      confidence_fields: { 'righe.0.descrizione': 0.9, 'righe.1.descrizione': 0.1 },
+    };
+    const merged = mergeService.merge([first, listPage(['B'], 0.8)]);
+
+    expect(merged.confidence_fields).toEqual({
+      'righe.0.descrizione': 0.9,
+      'righe.1.descrizione': 0.8,
+    });
+  });
+});

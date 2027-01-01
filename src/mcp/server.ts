@@ -6,26 +6,36 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 
-import { type Env, loadEnv } from '../config/env';
+import { configuredProviders, type Env, loadEnv } from '../config/env';
 import { Base64Loader } from '../document/base64.loader';
 import { CompositeDocumentLoader } from '../document/loader';
 import { PdfRenderer } from '../document/pdf.renderer';
 import { UrlLoader } from '../document/url.loader';
 import { AnthropicVisionProvider } from '../providers/anthropic.provider';
+import { IonosOcrProvider } from '../providers/ionos.provider';
 import type { VisionProvider } from '../providers/vision.provider';
+import type { OcrProviderName } from '../schemas/base.schema';
 import { ExtractionService } from '../services/extraction.service';
 import { MergeService } from '../services/merge.service';
 import { ParserExtractionStrategy } from '../services/parser.strategy';
 import { VisionExtractionStrategy } from '../services/vision.strategy';
 import { createLogger } from '../utils/logger';
-import { BearerAuthStrategy, createBearerAuthMiddleware, extractBearerToken } from './auth/bearer.middleware';
+import {
+  BearerAuthStrategy,
+  createBearerAuthMiddleware,
+  extractBearerToken,
+} from './auth/bearer.middleware';
 import { createMcpHttpTransport } from './transport/http.transport';
 import { registerDemographicsTool } from './tools/demographics.tool';
 import { registerInvoiceTool } from './tools/invoice.tool';
 
 export interface AppOverrides {
-  /** Injectable for tests, so they never need to hit the real Anthropic API. */
-  readonly visionProvider?: VisionProvider;
+  /**
+   * Injectable for tests, so they never need to hit a real provider API.
+   * Replaces the whole set built from the environment, which also lets a
+   * test reproduce a deployment where one provider is not configured.
+   */
+  readonly visionProviders?: ReadonlyMap<OcrProviderName, VisionProvider>;
 }
 
 function getHttpErrorStatus(err: unknown): number | undefined {
@@ -37,14 +47,52 @@ function getHttpErrorStatus(err: unknown): number | undefined {
   return undefined;
 }
 
-export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
-  const visionProvider =
-    overrides.visionProvider ??
-    new AnthropicVisionProvider(
-      new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }),
-      env.VISION_MODEL,
+/**
+ * `configuredProviders` already established that every variable this
+ * provider needs is present; this narrows the optional type without
+ * silently substituting a default, so a future bug there surfaces as a
+ * startup crash rather than an empty API key.
+ */
+function required(value: string | undefined, name: string): string {
+  if (value === undefined) {
+    throw new Error(`${name} is required for OCR provider selection`);
+  }
+  return value;
+}
+
+function createVisionProvider(env: Env, provider: OcrProviderName): VisionProvider {
+  if (provider === 'ionos') {
+    return new IonosOcrProvider(
+      required(env.IONOS_BASE_URL, 'IONOS_BASE_URL'),
+      required(env.IONOS_API_TOKEN, 'IONOS_API_TOKEN'),
+      required(env.IONOS_OCR_MODEL, 'IONOS_OCR_MODEL'),
       env.REQUEST_TIMEOUT_MS,
+      env.VISION_MAX_OUTPUT_TOKENS,
     );
+  }
+  return new AnthropicVisionProvider(
+    new Anthropic({ apiKey: required(env.ANTHROPIC_API_KEY, 'ANTHROPIC_API_KEY') }),
+    required(env.VISION_MODEL, 'VISION_MODEL'),
+    env.REQUEST_TIMEOUT_MS,
+    env.VISION_MAX_OUTPUT_TOKENS,
+  );
+}
+
+/**
+ * Every provider the environment holds complete credentials for, so a
+ * caller can pick any of them per request (see the extract_* tools'
+ * `provider` input). Credentials are the only switch: the operator enables
+ * a second backend by filling in its variables, and loadEnv has already
+ * guaranteed that the default one (OCR_PROVIDER) is among these.
+ */
+function createVisionProviders(env: Env): ReadonlyMap<OcrProviderName, VisionProvider> {
+  return new Map(
+    configuredProviders(env).map((provider) => [provider, createVisionProvider(env, provider)]),
+  );
+}
+
+export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
+  const visionProviders = overrides.visionProviders ?? createVisionProviders(env);
 
   const maxFileSizeBytes = env.MAX_FILE_SIZE_MB * 1024 * 1024;
   const documentLoader = new CompositeDocumentLoader(
@@ -53,14 +101,23 @@ export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
   );
   const pdfRenderer = new PdfRenderer(env.PDF_RENDER_DPI, env.MAX_PDF_PAGES);
   const logger = createLogger(env.LOG_LEVEL);
-  const visionStrategy = new VisionExtractionStrategy(pdfRenderer, visionProvider, env.MAX_RETRIES);
+  // One strategy per provider: the pipeline around the provider call (PDF
+  // rendering, retry, per-page merge) is the same, only the backend differs.
+  const visionStrategies = new Map(
+    [...visionProviders].map(([name, provider]) => [
+      name,
+      new VisionExtractionStrategy(pdfRenderer, provider, env.MAX_RETRIES),
+    ]),
+  );
   const parserStrategy = new ParserExtractionStrategy();
   const extractionService = new ExtractionService(
     documentLoader,
-    visionStrategy,
+    visionStrategies,
+    env.OCR_PROVIDER,
     parserStrategy,
     new MergeService(),
     env.MAX_DOCUMENT_PARTS,
+    env.EXTRACTION_TIMEOUT_MS,
     logger,
   );
 
@@ -106,12 +163,15 @@ export function buildApp(env: Env, overrides: AppOverrides = {}): Express {
     keyGenerator: (req) => extractBearerToken(req) ?? 'anonymous',
   });
 
+  // Order matters: rate limiting and authentication only need the headers,
+  // so they run before the body is read. Otherwise anyone could make the
+  // server buffer and parse up to bodyLimitBytes per request without a token.
   app.use(
     '/mcp',
-    express.json({ limit: bodyLimitBytes }),
     ipRateLimiter,
     createBearerAuthMiddleware(authStrategy),
     tokenRateLimiter,
+    express.json({ limit: bodyLimitBytes }),
     createMcpHttpTransport(() => {
       const mcpServer = new McpServer({ name: 'mcp-ocr-anagrafica', version: '0.1.0' });
       registerDemographicsTool(mcpServer, extractionService);

@@ -5,6 +5,7 @@ import type { Mock } from 'vitest';
 import type { LoadedDocument } from '../../../src/document/loader';
 import type { PdfRenderer } from '../../../src/document/pdf.renderer';
 import type { VisionImage, VisionProvider } from '../../../src/providers/vision.provider';
+import { VisionProviderError } from '../../../src/providers/vision.provider';
 import { confidenceFieldsSchema, confidenceSchema, warningsSchema } from '../../../src/schemas/base.schema';
 import type { ExtractionStrategyContext } from '../../../src/services/extraction-strategy';
 import { VisionExtractionStrategy } from '../../../src/services/vision.strategy';
@@ -90,6 +91,21 @@ describe('VisionExtractionStrategy', () => {
     expect(visionProvider.extract).toHaveBeenCalledTimes(2);
   });
 
+  it('does not retry a budget-truncated answer, which would be cut at the same place', async () => {
+    const pdfRenderer = fakePdfRenderer();
+    const visionProvider = fakeVisionProvider();
+    visionProvider.extract.mockRejectedValue(
+      new VisionProviderError('output_truncated', 'output was cut off'),
+    );
+    const strategy = new VisionExtractionStrategy(pdfRenderer, visionProvider, 3);
+    const loaded: LoadedDocument = { data: Buffer.from('image'), mimeType: 'image/png' };
+
+    await expect(strategy.extractPages([loaded], context())).rejects.toMatchObject({
+      code: 'output_truncated',
+    });
+    expect(visionProvider.extract).toHaveBeenCalledTimes(1);
+  });
+
   // Defensive-only: ExtractionService's selectStrategy never routes
   // xml/pkcs7-mime to this strategy (see extraction.service.ts), but the
   // guard exists precisely so a future routing bug fails loudly here
@@ -105,5 +121,33 @@ describe('VisionExtractionStrategy', () => {
       code: 'unsupported_mime_type_for_tool',
     });
     expect(visionProvider.extract).not.toHaveBeenCalled();
+  });
+});
+
+describe('VisionExtractionStrategy Retry-After', () => {
+  it('does not call the provider again before the requested wait has elapsed', async () => {
+    vi.useFakeTimers();
+    try {
+      const visionProvider = fakeVisionProvider();
+      const page = { value: 'ok', confidence: 1, confidence_fields: {}, warnings: [] };
+      visionProvider.extract
+        .mockRejectedValueOnce(
+          new VisionProviderError('rate_limited', 'slow down', { retryAfterMs: 5000 }),
+        )
+        .mockResolvedValue({ rawText: JSON.stringify(page) });
+
+      const result = new VisionExtractionStrategy(fakePdfRenderer(), visionProvider, 3).extractPages(
+        [{ data: Buffer.from('image'), mimeType: 'image/png' }],
+        { systemPrompt: '', schema: testOutputSchema, onRetry: () => undefined },
+      );
+
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(visionProvider.extract.mock.calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toEqual([page]);
+      expect(visionProvider.extract.mock.calls).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

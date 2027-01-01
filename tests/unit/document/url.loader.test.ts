@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { ClientRequest, IncomingMessage } from 'node:http';
+import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -125,6 +125,36 @@ describe('UrlLoader', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('pins the vetted address in both callback shapes net.connect may request', async () => {
+    lookup.mockResolvedValue([PUBLIC_ADDRESS]);
+    mockNextResponse(200, {}, PNG_BODY);
+    await new UrlLoader(1024 * 1024, 5000).load({ type: 'url', url: 'https://example.com/a.png' });
+
+    const options = request.mock.calls[0]![0] as unknown as RequestOptions;
+    const callback = vi.fn();
+    // Node >= 20 (autoSelectFamily) passes `all: true` and needs an array.
+    options.lookup!('example.com', { all: true }, callback);
+    expect(callback).toHaveBeenLastCalledWith(null, [PUBLIC_ADDRESS]);
+
+    options.lookup!('example.com', {}, callback);
+    expect(callback).toHaveBeenLastCalledWith(null, PUBLIC_ADDRESS.address, PUBLIC_ADDRESS.family);
+  });
+
+  it('aborts the download when the caller runs out of time', async () => {
+    lookup.mockResolvedValue([PUBLIC_ADDRESS]);
+    mockNextResponse(200, {}, PNG_BODY);
+    const controller = new AbortController();
+    await new UrlLoader(1024 * 1024, 5000).load(
+      { type: 'url', url: 'https://example.com/a.png' },
+      controller.signal,
+    );
+
+    const { signal } = request.mock.calls[0]![0] as unknown as RequestOptions;
+    expect(signal?.aborted).toBe(false);
+    controller.abort();
+    expect(signal?.aborted).toBe(true);
   });
 
   it('rejects a non-https URL before any network activity', async () => {

@@ -108,6 +108,60 @@ function validatePersonalFiscalCode(value: string): boolean {
   return expectedCheckChar === value[15];
 }
 
+const VOWELS = new Set(['A', 'E', 'I', 'O', 'U']);
+
+/** Uppercase A-Z only: diacritics folded, spaces/apostrophes dropped. */
+function normalizeNamePart(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+}
+
+/**
+ * The surname's 3-letter code: consonants in order, then vowels, padded
+ * with X. Same rule applies to a given name with fewer than four
+ * consonants.
+ */
+export function encodeSurname(surname: string): string {
+  const letters = normalizeNamePart(surname);
+  const consonants = [...letters].filter((letter) => !VOWELS.has(letter)).join('');
+  const vowels = [...letters].filter((letter) => VOWELS.has(letter)).join('');
+  return `${consonants}${vowels}XXX`.slice(0, 3);
+}
+
+/**
+ * The given name's 3-letter code: with four or more consonants, the 1st,
+ * 3rd and 4th are taken (the rule that distinguishes it from the surname);
+ * otherwise it follows the surname rule.
+ */
+export function encodeGivenName(name: string): string {
+  const letters = normalizeNamePart(name);
+  const consonants = [...letters].filter((letter) => !VOWELS.has(letter));
+  if (consonants.length >= 4) {
+    return `${consonants[0]!}${consonants[2]!}${consonants[3]!}`;
+  }
+  return encodeSurname(name);
+}
+
+/**
+ * Whether a 16-character personal fiscal code is consistent with a given
+ * nome/cognome pair. Lets a caller that read two adjacent words off a
+ * document *verify* which one is the surname instead of assuming an order
+ * - and reject the pair outright when it matches neither way.
+ */
+export function fiscalCodeMatchesName(fiscalCode: string, nome: string, cognome: string): boolean {
+  const normalized = fiscalCode.toUpperCase();
+  if (normalized.length !== 16) {
+    return false;
+  }
+  return (
+    normalized.slice(0, 3) === encodeSurname(cognome) &&
+    normalized.slice(3, 6) === encodeGivenName(nome)
+  );
+}
+
 /**
  * Validates an Italian Codice Fiscale for either natural persons (16-char
  * algorithmic code) or legal entities (11-digit numeric code, identical to

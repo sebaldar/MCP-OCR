@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Env } from '../../../src/config/env';
 import { buildApp } from '../../../src/mcp/server';
 import type { VisionProvider } from '../../../src/providers/vision.provider';
+import { OCR_PROVIDER_NAMES, type OcrProviderName } from '../../../src/schemas/base.schema';
 
 // Shared by every integration suite that needs a real, running instance of
 // the server (auth, transport, document loading, extraction pipeline) but
@@ -16,8 +17,12 @@ export const TEST_AUTH_TOKEN = 'integration-test-token';
 
 export function testEnv(overrides: Partial<Env> = {}): Env {
   return {
-    ANTHROPIC_API_KEY: 'unused-because-the-vision-provider-is-overridden',
-    VISION_MODEL: 'unused-because-the-vision-provider-is-overridden',
+    OCR_PROVIDER: 'ionos',
+    ANTHROPIC_API_KEY: 'unused-because-the-vision-providers-are-overridden',
+    VISION_MODEL: 'unused-because-the-vision-providers-are-overridden',
+    IONOS_BASE_URL: 'https://ionos.invalid/v1',
+    IONOS_API_TOKEN: 'unused-because-the-vision-providers-are-overridden',
+    IONOS_OCR_MODEL: 'unused-because-the-vision-providers-are-overridden',
     MCP_AUTH_TOKEN: TEST_AUTH_TOKEN,
     HTTP_PORT: 0,
     TRUST_PROXY: false,
@@ -27,7 +32,9 @@ export function testEnv(overrides: Partial<Env> = {}): Env {
     MAX_PDF_PAGES: 10,
     PDF_RENDER_DPI: 150,
     MAX_DOCUMENT_PARTS: 4,
+    VISION_MAX_OUTPUT_TOKENS: 16384,
     REQUEST_TIMEOUT_MS: 5000,
+    EXTRACTION_TIMEOUT_MS: 10000,
     MAX_RETRIES: 0,
     LOG_LEVEL: 'error',
     ...overrides,
@@ -39,11 +46,27 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
+/**
+ * The same stub answers for every provider, so a suite that is not about
+ * provider selection behaves identically whichever one the request names
+ * (or omits). Suites that DO care - e.g. a provider missing from the
+ * deployment - use startServerWithProviders below.
+ */
 export async function startServer(
   visionProvider: VisionProvider,
   envOverrides: Partial<Env> = {},
 ): Promise<RunningServer> {
-  const app = buildApp(testEnv(envOverrides), { visionProvider });
+  return startServerWithProviders(
+    new Map(OCR_PROVIDER_NAMES.map((provider) => [provider, visionProvider])),
+    envOverrides,
+  );
+}
+
+export async function startServerWithProviders(
+  visionProviders: ReadonlyMap<OcrProviderName, VisionProvider>,
+  envOverrides: Partial<Env> = {},
+): Promise<RunningServer> {
+  const app = buildApp(testEnv(envOverrides), { visionProviders });
   const httpServer: Server = http.createServer(app);
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
   const address = httpServer.address() as AddressInfo;

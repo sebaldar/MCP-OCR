@@ -7,7 +7,7 @@ import type { PdfRenderer } from '../../../src/document/pdf.renderer';
 import { VisionProviderError } from '../../../src/providers/vision.provider';
 import type { VisionImage, VisionProvider } from '../../../src/providers/vision.provider';
 import { confidenceFieldsSchema, confidenceSchema, warningsSchema } from '../../../src/schemas/base.schema';
-import type { DocumentInput } from '../../../src/schemas/base.schema';
+import type { DocumentInput, OcrProviderName } from '../../../src/schemas/base.schema';
 import type { ExtractionStrategy } from '../../../src/services/extraction-strategy';
 import { ExtractionService } from '../../../src/services/extraction.service';
 import type { MergeService } from '../../../src/services/merge.service';
@@ -25,6 +25,20 @@ const testOutputSchema = z.object({
 type TestOutput = z.infer<typeof testOutputSchema>;
 
 const DOCUMENT: DocumentInput = { type: 'base64', data: 'aGVsbG8=', mimeType: 'image/png' };
+
+// Most tests here are about the pipeline, not about provider selection, so
+// they wire a single vision strategy registered as the default provider -
+// i.e. exactly what a request that names no provider gets. Selection itself
+// is covered by its own describe block below.
+const DEFAULT_PROVIDER: OcrProviderName = 'ionos';
+// Longer than any fake-timer advance below, so it only fires where intended.
+const EXTRACTION_TIMEOUT_MS = 600_000;
+
+function visionStrategies(
+  strategy: ExtractionStrategy,
+): ReadonlyMap<OcrProviderName, ExtractionStrategy> {
+  return new Map([[DEFAULT_PROVIDER, strategy]]);
+}
 
 function fakeLoader(loaded: LoadedDocument): { load: Mock<() => Promise<LoadedDocument>> } & DocumentLoader {
   const load = vi.fn<() => Promise<LoadedDocument>>().mockResolvedValue(loaded);
@@ -90,10 +104,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(merged);
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify(pageOutput({ value: 'page' })) });
@@ -117,10 +133,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(merged);
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     pdfRenderer.render.mockResolvedValue([
@@ -151,10 +169,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput({ value: 'irrelevant' }));
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify(pageOutput({ value: 'raw' })) });
@@ -173,10 +193,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: 'this is not JSON' });
@@ -191,10 +213,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify({ unrelated: true }) });
@@ -209,10 +233,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput({ value: 'fenced' }));
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     const fenced = `\`\`\`json\n${JSON.stringify(pageOutput({ value: 'fenced' }))}\n\`\`\``;
@@ -229,10 +255,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput({ value: 'recovered' }));
       const service = new ExtractionService(
         documentLoader,
-        new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+        visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+        DEFAULT_PROVIDER,
         new ParserExtractionStrategy(),
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
       visionProvider.extract
@@ -262,10 +290,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockRejectedValue(new VisionProviderError('invalid_request', 'bad input'));
@@ -282,10 +312,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput());
       const service = new ExtractionService(
         documentLoader,
-        new VisionExtractionStrategy(pdfRenderer, visionProvider, 2),
+        visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 2)),
+        DEFAULT_PROVIDER,
         new ParserExtractionStrategy(),
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
       visionProvider.extract.mockRejectedValue(new VisionProviderError('timeout', 'always slow'));
@@ -311,10 +343,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
 
@@ -333,10 +367,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify(pageOutput()) });
@@ -353,10 +389,12 @@ describe('ExtractionService', () => {
     const mergeService = fakeMergeService(pageOutput());
     const service = new ExtractionService(
       documentLoader,
-      new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+      visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+      DEFAULT_PROVIDER,
       new ParserExtractionStrategy(),
       mergeService,
       4,
+      EXTRACTION_TIMEOUT_MS,
       logger,
     );
     visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify(pageOutput()) });
@@ -398,10 +436,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput({ value: 'merged' }));
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
 
@@ -418,10 +458,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput());
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
       const mapper = (bytes: Buffer): unknown => ({ raw: bytes.toString('utf-8') });
@@ -432,6 +474,107 @@ describe('ExtractionService', () => {
 
       const [, passedContext] = parserStrategy.extractPages.mock.calls[0]!;
       expect(passedContext.parseStructuredDocument).toBe(mapper);
+    });
+  });
+
+  describe('provider selection', () => {
+    function fakeStrategy(): {
+      extractPages: Mock<ExtractionStrategy['extractPages']>;
+    } & ExtractionStrategy {
+      const extractPages = vi
+        .fn<ExtractionStrategy['extractPages']>()
+        .mockResolvedValue([pageOutput({ value: 'from-strategy' })]);
+      return { extractPages } as unknown as {
+        extractPages: Mock<ExtractionStrategy['extractPages']>;
+      } & ExtractionStrategy;
+    }
+
+    interface Fixture {
+      readonly service: ExtractionService;
+      readonly anthropic: ReturnType<typeof fakeStrategy>;
+      readonly ionos: ReturnType<typeof fakeStrategy>;
+      readonly parser: ReturnType<typeof fakeStrategy>;
+    }
+
+    // A deployment with both providers configured and `ionos` as the
+    // default, i.e. the shape a request's `provider` field selects from.
+    function bothProviders(
+      available: readonly OcrProviderName[] = ['anthropic', 'ionos'],
+    ): Fixture {
+      const anthropic = fakeStrategy();
+      const ionos = fakeStrategy();
+      const parser = fakeStrategy();
+      const strategies = new Map<OcrProviderName, ExtractionStrategy>(
+        available.map((provider) => [provider, provider === 'ionos' ? ionos : anthropic]),
+      );
+      const service = new ExtractionService(
+        documentLoader,
+        strategies,
+        'ionos',
+        parser,
+        fakeMergeService(pageOutput({ value: 'merged' })),
+        4,
+        EXTRACTION_TIMEOUT_MS,
+        logger,
+      );
+      return { service, anthropic, ionos, parser };
+    }
+
+    it('uses the default provider when the input names none', async () => {
+      const { service, anthropic, ionos } = bothProviders();
+
+      await service.extractStructuredData(
+        DOCUMENT,
+        'system prompt',
+        testOutputSchema,
+        'extract_test',
+      );
+
+      expect(ionos.extractPages).toHaveBeenCalledTimes(1);
+      expect(anthropic.extractPages).not.toHaveBeenCalled();
+    });
+
+    it('uses the provider named in the input, overriding the default', async () => {
+      const { service, anthropic, ionos } = bothProviders();
+
+      await service.extractStructuredData(
+        DOCUMENT,
+        'system prompt',
+        testOutputSchema,
+        'extract_test',
+        { provider: 'anthropic' },
+      );
+
+      expect(anthropic.extractPages).toHaveBeenCalledTimes(1);
+      expect(ionos.extractPages).not.toHaveBeenCalled();
+    });
+
+    it('rejects with provider_not_configured when the named provider is unavailable', async () => {
+      const { service, ionos } = bothProviders(['ionos']);
+
+      await expect(
+        service.extractStructuredData(DOCUMENT, 'system prompt', testOutputSchema, 'extract_test', {
+          provider: 'anthropic',
+        }),
+      ).rejects.toMatchObject({ code: 'provider_not_configured' });
+      expect(ionos.extractPages).not.toHaveBeenCalled();
+    });
+
+    it('ignores the named provider for structured documents, which reach none', async () => {
+      documentLoader = fakeLoader({ data: Buffer.from('<xml/>'), mimeType: 'application/xml' });
+      const { service, parser } = bothProviders(['ionos']);
+
+      await service.extractStructuredData(
+        DOCUMENT,
+        'system prompt',
+        testOutputSchema,
+        'extract_test',
+        {
+          provider: 'anthropic',
+        },
+      );
+
+      expect(parser.extractPages).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -466,10 +609,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput({ value: 'merged' }));
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
 
@@ -491,10 +636,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput());
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         2,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
 
@@ -518,10 +665,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput());
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
 
@@ -545,10 +694,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(pageOutput());
       const service = new ExtractionService(
         documentLoader,
-        visionStrategy,
+        visionStrategies(visionStrategy),
+        DEFAULT_PROVIDER,
         parserStrategy,
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
 
@@ -568,10 +719,12 @@ describe('ExtractionService', () => {
       const mergeService = fakeMergeService(merged);
       const service = new ExtractionService(
         documentLoader,
-        new VisionExtractionStrategy(pdfRenderer, visionProvider, 3),
+        visionStrategies(new VisionExtractionStrategy(pdfRenderer, visionProvider, 3)),
+        DEFAULT_PROVIDER,
         new ParserExtractionStrategy(),
         mergeService,
         4,
+        EXTRACTION_TIMEOUT_MS,
         logger,
       );
       visionProvider.extract.mockResolvedValue({ rawText: JSON.stringify(pageOutput({ value: 'page' })) });
@@ -585,5 +738,82 @@ describe('ExtractionService', () => {
 
       expect(result).toBe(merged);
     });
+  });
+});
+
+describe('ExtractionService overall deadline', () => {
+  function serviceWith(
+    loader: DocumentLoader,
+    extract: VisionProvider['extract'],
+    timeoutMs: number,
+  ): ExtractionService {
+    return new ExtractionService(
+      loader,
+      visionStrategies(new VisionExtractionStrategy(fakePdfRenderer(), { extract }, 3)),
+      DEFAULT_PROVIDER,
+      new ParserExtractionStrategy(),
+      fakeMergeService(pageOutput()),
+      4,
+      timeoutMs,
+      fakeLogger(),
+    );
+  }
+  const image: LoadedDocument = { data: Buffer.from('image'), mimeType: 'image/png' };
+
+  it('fails with extraction_timeout and aborts the provider call in progress', async () => {
+    let signal: AbortSignal | undefined;
+    const service = serviceWith(
+      fakeLoader(image),
+      (request) => {
+        signal = request.signal;
+        return new Promise(() => undefined);
+      },
+      30,
+    );
+
+    await expect(
+      service.extractStructuredData(DOCUMENT, 'p', testOutputSchema, 'extract_test'),
+    ).rejects.toMatchObject({ code: 'extraction_timeout' });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('covers all pages together and starts no further call after the deadline', async () => {
+    let calls = 0;
+    const service = serviceWith(
+      fakeLoader(image),
+      ({ signal }) => {
+        calls += 1;
+        return new Promise((resolve, reject) => {
+          setTimeout(() => resolve({ rawText: JSON.stringify(pageOutput()) }), 60);
+          // Retryable on purpose: the deadline must also stop the retries.
+          signal?.addEventListener('abort', () =>
+            reject(new VisionProviderError('timeout', 'aborted')),
+          );
+        });
+      },
+      90,
+    );
+
+    await expect(
+      service.extractStructuredData(
+        [DOCUMENT, DOCUMENT, DOCUMENT],
+        'p',
+        testOutputSchema,
+        'extract_test',
+      ),
+    ).rejects.toMatchObject({ code: 'extraction_timeout' });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(calls).toBe(2);
+  });
+
+  it('covers the document download', async () => {
+    const service = serviceWith(
+      { load: () => new Promise(() => undefined) },
+      () => Promise.reject(new Error('must not be called')),
+      30,
+    );
+    await expect(
+      service.extractStructuredData(DOCUMENT, 'p', testOutputSchema, 'extract_test'),
+    ).rejects.toMatchObject({ code: 'extraction_timeout' });
   });
 });
